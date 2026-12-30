@@ -2,35 +2,33 @@
 
 <img src="res/drawable-nodpi/icon_art.png" width="128" alt="StarPack icon">
 
-Aplikasi Android untuk mengemas ratusan foto timelapse menjadi satu file **.lvf** tanpa mengubah isi fotonya.
+An Android app that packs hundreds of timelapse photos into a single **.lvf** (Lossless Video Format) file without altering the photos.
 
-**Unduh APK:** [apk/StarPack-v2.1.apk](apk/StarPack-v2.1.apk) (Android 8.0+)
+**Download:** [apk/StarPack-v2.1.apk](apk/StarPack-v2.1.apk) (Android 8.0+)
 
-## Fitur
-- Impor JPG, PNG, DNG; atur FPS dan urutan (nama atau tanggal)
-- File .lvf dicek otomatis dengan SHA-256 setelah dibuat
-- Player dengan buffer dan cache preview (cache dihapus saat aplikasi ditutup)
-- Play RAW (GPU): DNG 16-bit tanpa kompresi, buffer di RAM (eksperimen, belum mencapai 30 FPS)
-- Export dan import (dicek otomatis), rename
-- Player: slider, play/pause, ketuk 2x untuk lompat 10 detik, fullscreen
-- Edit video: ekstrak foto asli, ubah FPS tanpa menyalin file
-- Settings: rotasi layar utama (default mati)
-- Konversi ke MP4 secara paralel
+## Features
+- Create from JPG, PNG or DNG photos, with custom FPS and sorting by name or date
+- Every new, imported or exported file is verified automatically
+- Video player with slider, play/pause, double-tap to skip 10 seconds, and fullscreen
+- **Play RAW (GPU):** experimental DNG playback buffered in RAM and processed on the GPU
+- Convert to MP4 using parallel workers
+- Edit video: extract the original images, or change the FPS without copying the file
+- Rename, export and import
+- Settings: optional home screen rotation
 
-## Format .lvf
-ZIP biasa berisi:
-- `Data/` : foto asli, byte per byte
-- `metadata.json` : `fps` dan daftar `frames` (`index`, `file`, `next`, `sha256`)
+## The .lvf format
+A standard ZIP archive containing:
+- `Data/`: the original photos, byte for byte
+- `metadata.json`: `fps` and the list of `frames` (`index`, `file`, `next`, `sha256`)
 
-## Batasan
-- MP4 bersifat lossy, dan diperkecil kalau encoder HP tidak sanggup ukuran aslinya.
-- Preview dan MP4 dari DNG bergantung pada decoder Android.
-- Uninstall menghapus video di dalam aplikasi. Export dulu.
+## Limitations
+- MP4 output is lossy, and is scaled down if your phone's encoder cannot handle the original resolution.
+- DNG previews and MP4 conversion depend on Android's RAW decoder.
+- RAW playback supports only uncompressed 16-bit DNG and may not reach full speed. It was around 6 FPS with ~24 MB frames on a Redmi Note 14 Pro 5G.
+- Uninstalling the app deletes the videos stored inside it. Export them first.
 
 ## Build
-Lihat komentar di `build.sh`.
+On Ubuntu 24.04, see the comments at the top of `build.sh`.
 
-## Lisensi
-Ikon dari [Lucide](https://lucide.dev) (lisensi ISC, lihat `LICENSE-lucide`).
-
-MIT, lihat [LICENSE](LICENSE).
+## License
+MIT, see [LICENSE](LICENSE). Icons by [Lucide](https://lucide.dev), see [LICENSE-lucide](LICENSE-lucide).
