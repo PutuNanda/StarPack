@@ -15,7 +15,7 @@ public class Main extends Activity {
  TextView stat(LinearLayout row,String name){LinearLayout l=col();l.setGravity(17);l.setPadding(0,dp(14),0,dp(14));l.setBackground(bg(20,GLASS));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.setMargins(dp(3),0,dp(3),0);row.addView(l,lp);TextView v=label(l,"0",20,INK);v.setGravity(17);label(l,name,12,GREY).setGravity(17);return v;}
  void page(boolean create){home.setVisibility(create?8:0);make.setVisibility(create?0:8);sv.scrollTo(0,0);}
  protected void onCreate(Bundle b){
-  super.onCreate(b); lib=new File(getFilesDir(),"lvf"); lib.mkdirs();
+  super.onCreate(b); lib=new File(getFilesDir(),"lvf"); lib.mkdirs(); wipe(getCacheDir()); File[] part=lib.listFiles();for(File x:part)if(x.getName().endsWith(".part"))x.delete();
   getWindow().setStatusBarColor(0xffeef0ff);getWindow().getDecorView().setSystemUiVisibility(8192);
   LinearLayout all=col();all.setBackground(bg(0,0xffeef0ff,0xfff8f8fc,0xffe6e0ff));setContentView(all);
   sv=new ScrollView(this);all.addView(sv,new LinearLayout.LayoutParams(-1,0,1));
@@ -39,6 +39,8 @@ public class Main extends Activity {
   btn(nav,"⇩ Import",new Runnable(){public void run(){if(!busy)pick(2,false);}});
   page(false);refresh();
  }
+ static void wipe(File d){File[] l=d.listFiles();if(l!=null)for(File x:l){if(x.isDirectory())wipe(x);x.delete();}}
+ protected void onDestroy(){if(isFinishing()){stop();wipe(getCacheDir());}super.onDestroy();}
  LinearLayout col(){LinearLayout l=new LinearLayout(this);l.setOrientation(1);return l;}
  TextView text(ViewGroup p,String s){TextView t=new TextView(this);t.setText(s);p.addView(t);return t;}
  void btn(ViewGroup p,String s,final Runnable r){Button b=new Button(this);b.setText(s);b.setAllCaps(false);b.setTextSize(13);b.setStateListAnimator(null);b.setMinWidth(0);b.setMinimumWidth(0);b.setPadding(dp(4),0,dp(4),0);
@@ -174,17 +176,21 @@ public class Main extends Activity {
    }},"p",SystemClock.uptimeMillis());
   }catch(Exception e){say("Gagal: "+e);}
  }
+ void delete(final File f){
+  if(busy)return;new AlertDialog.Builder(this).setMessage("Hapus "+f.getName()+"?").setPositiveButton("Hapus",new DialogInterface.OnClickListener(){public void onClick(DialogInterface d,int w){stop();player.setVisibility(8);f.delete();File[] x=new File(getCacheDir(),"proxy/"+f.getName()).listFiles();if(x!=null)for(File y:x)y.delete();refresh();}}).setNegativeButton("Batal",null).show();
+ }
  void refresh(){
   list.removeAllViews();File[] fs=lib.listFiles();Arrays.sort(fs);int n=0,frames=0;long size=0;
   for(final File f:fs){if(!f.getName().endsWith(".lvf"))continue;int count=0;double r=0;try{JSONObject m=meta(f);count=m.getJSONArray("frames").length();r=m.getDouble("fps");}catch(Exception e){}
    n++;frames+=count;size+=f.length();
-   LinearLayout c=card(list);label(c,f.getName().replace(".lvf",""),15,INK);label(c,count+" frame · "+r+" fps · "+(f.length()>>20)+" MB",12,GREY);
-   LinearLayout a=new LinearLayout(this),b=new LinearLayout(this);c.addView(a);c.addView(b);
-   btn(a,"Play",new Runnable(){public void run(){play(f);}});
-   btn(a,"Export",new Runnable(){public void run(){if(!busy)save(f,"application/octet-stream",f.getName());}});
-   btn(a,"MP4",new Runnable(){public void run(){toMp4(f);}});
-   btn(b,"Verify",new Runnable(){public void run(){work(new Job(){public void run()throws Exception{verify(f);say("Valid ✅ "+f.getName());}});}});
-   btn(b,"Hapus",new Runnable(){public void run(){if(!busy)new AlertDialog.Builder(Main.this).setMessage("Hapus "+f.getName()+"?").setPositiveButton("Hapus",new DialogInterface.OnClickListener(){public void onClick(DialogInterface d,int w){stop();player.setVisibility(8);f.delete();File[] x=new File(getCacheDir(),"proxy/"+f.getName()).listFiles();if(x!=null)for(File y:x)y.delete();refresh();}}).setNegativeButton("Batal",null).show();}});
+   LinearLayout c=card(list);c.setOrientation(0);c.setGravity(16);
+   LinearLayout info=col();c.addView(info,new LinearLayout.LayoutParams(0,-2,1));
+   label(info,f.getName().replace(".lvf",""),15,INK);label(info,count+" frame · "+r+" fps · "+(f.length()>>20)+" MB",12,GREY);
+   info.setOnClickListener(new View.OnClickListener(){public void onClick(View v){play(f);}});
+   TextView dots=label(c,"⋮",24,GREY);dots.setGravity(17);dots.setContentDescription("Menu");dots.setLayoutParams(new LinearLayout.LayoutParams(dp(44),dp(48)));
+   dots.setOnClickListener(new View.OnClickListener(){public void onClick(View v){
+    new AlertDialog.Builder(Main.this).setTitle(f.getName().replace(".lvf","")).setItems(new String[]{"Convert to MP4","Export","Delete","Play RAW (GPU)"},new DialogInterface.OnClickListener(){public void onClick(DialogInterface d,int which){
+     if(which==3){if(!busy){stop();startActivity(new Intent(Main.this,Raw.class).putExtra("file",f.getPath()));}}else if(which==0)toMp4(f);else if(which==1){if(!busy)save(f,"application/octet-stream",f.getName());}else delete(f);}}).show();}});
   }
   if(n==0)label(card(list),"Belum ada video. Tekan ＋ Create.",14,GREY);
   sVid.setText(""+n);sPic.setText(""+frames);sSize.setText(String.format(Locale.US,"%.1f",size/1073741824.0));

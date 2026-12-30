@@ -2,13 +2,14 @@
 
 Aplikasi Android untuk mengemas ratusan foto timelapse menjadi satu file **.lvf** tanpa mengubah isi fotonya.
 
-**Unduh APK:** [apk/StarPack-v1.4.apk](apk/StarPack-v1.4.apk) (Android 8.0+)
+**Unduh APK:** [apk/StarPack-v1.7.apk](apk/StarPack-v1.7.apk) (Android 8.0+)
 
 ## Fitur
 - Impor JPG, PNG, DNG; atur FPS dan urutan (nama atau tanggal)
 - File .lvf dicek otomatis dengan SHA-256 setelah dibuat
-- Player dengan buffer dan cache preview
-- Export, import, verify
+- Player dengan buffer dan cache preview (cache dihapus saat aplikasi ditutup)
+- Play RAW (GPU): DNG 16-bit tanpa kompresi, buffer di RAM (eksperimen, belum mencapai 30 FPS)
+- Export dan import (dicek otomatis)
 - Konversi ke MP4 secara paralel
 
 ## Format .lvf

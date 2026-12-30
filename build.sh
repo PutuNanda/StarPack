@@ -6,7 +6,7 @@ set -e
 J=/usr/lib/android-sdk/platforms/android-23/android.jar
 rm -rf build; mkdir -p build/obj
 [ -f "$KEYSTORE" ] || keytool -genkeypair -keystore "$KEYSTORE" -storepass "$KS_PASS" -keypass "$KS_PASS" -alias k -keyalg RSA -validity 10000 -dname CN=StarPack
-javac --release 8 -nowarn -Xlint:-options -cp $J -d build/obj src/s/Main.java
+javac --release 8 -nowarn -Xlint:-options -cp $J -d build/obj src/s/*.java
 dalvik-exchange --dex --min-sdk-version=26 --output=build/classes.dex build/obj
 aapt package -f -0 arsc -M AndroidManifest.xml -S res -I $J -F build/u.apk
 (cd build && aapt add u.apk classes.dex)
