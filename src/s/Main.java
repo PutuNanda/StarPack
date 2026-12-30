@@ -3,9 +3,10 @@ import android.app.*; import android.content.*; import android.database.Cursor; 
 import android.net.Uri; import android.os.*; import android.provider.DocumentsContract; import android.view.*; import android.widget.*;
 import java.io.*; import java.util.*; import java.util.concurrent.*; import java.util.zip.*; import org.json.*;
 public class Main extends Activity {
- static class Pic { Uri u; String n; long t; }
+ static class Pic { Uri u; String n; long t,size; }
+ static volatile boolean busy,visible;static Main current;static File pending;static String pendingName;
  List<Pic> pics=new ArrayList<Pic>(); LinearLayout root,list; TextView status; EditText fps; Spinner sort; ImageView view;
- File lib,outFile; volatile boolean playing,busy; Thread producer; Handler ui=new Handler(Looper.getMainLooper());
+ File lib,outFile; volatile boolean playing; Thread producer; Handler ui=new Handler(Looper.getMainLooper());
  ProgressBar bar;LinearLayout home,make,edit,set,header,nav,hero,stats,playerBox,editList;TextView sVid,sSize,sPic,myTitle,fab;ScrollView sv;FrameLayout screen;Player player;
  static final int INK=0xff171a3a,GREY=0xff767a99,BLUE=0xff6366f1,GLASS=0xc8ffffff;int tab;
  int dp(float v){return (int)(v*getResources().getDisplayMetrics().density+.5f);}
@@ -25,7 +26,8 @@ public class Main extends Activity {
  }
  void page(int t){closePlayer();tab=t;LinearLayout[] a={home,make,edit,set};for(int i=0;i<4;i++)a[i].setVisibility(i==t?0:8);fab.setVisibility(t==0?0:8);sv.scrollTo(0,0);if(t==2)editPage();}
  protected void onCreate(Bundle b){
-  super.onCreate(b); lib=new File(getFilesDir(),"lvf"); lib.mkdirs(); wipe(getCacheDir()); for(File x:lib.listFiles())if(x.getName().endsWith(".part"))x.delete();
+  super.onCreate(b); lib=new File(getFilesDir(),"lvf"); lib.mkdirs(); current=this; if(!busy&&pending==null){wipe(getCacheDir()); for(File x:lib.listFiles())if(x.getName().endsWith(".part"))x.delete();}
+  if(Build.VERSION.SDK_INT>=33)requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},9);
   getWindow().setStatusBarColor(0xffeef0ff);getWindow().getDecorView().setSystemUiVisibility(8192);orient();
   screen=new FrameLayout(this);setContentView(screen);
   LinearLayout all=col();all.setBackground(bg(0,0xffeef0ff,0xfff8f8fc,0xffe6e0ff));screen.addView(all);
@@ -42,6 +44,7 @@ public class Main extends Activity {
   myTitle=label(home,"My Videos",20,INK);list=col();home.addView(list);
   LinearLayout c=card(make);label(c,"Create new video",20,INK);
   btn(c,"Choose photos",new Runnable(){public void run(){if(!busy)pick(1,true);}});
+  btn(c,"Choose folder (best for many photos)",new Runnable(){public void run(){if(!busy)startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE),5);}});
   label(c,"FPS",14,GREY);fps=new EditText(this);fps.setInputType(2|8192);fps.setText("30");c.addView(fps);
   label(c,"Sort by",14,GREY);sort=new Spinner(this);sort.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"Name A-Z","Name Z-A","Date: oldest first","Date: newest first"}));c.addView(sort);
   btn(c,"Create video",new Runnable(){public void run(){create();}});
@@ -67,17 +70,18 @@ public class Main extends Activity {
  }
  void size(){sv.post(new Runnable(){public void run(){LinearLayout.LayoutParams p=(LinearLayout.LayoutParams)player.getLayoutParams();p.height=player.isFull?sv.getHeight():dp(240);p.topMargin=player.isFull?0:dp(10);player.setLayoutParams(p);}});}
  public void onConfigurationChanged(android.content.res.Configuration c){super.onConfigurationChanged(c);sv.postDelayed(new Runnable(){public void run(){size();}},150);}
- protected void onPause(){super.onPause();player.pause();}
- protected void onResume(){super.onResume();player.resume();}
+ protected void onPause(){super.onPause();visible=false;player.pause();}
+ protected void onResume(){super.onResume();current=this;visible=true;player.resume();refresh();if(busy){hero.setVisibility(0);status.setText(Bg.text);}deliver();}
+ void deliver(){if(visible&&pending!=null){File f=pending;pending=null;save(f,"video/mp4",pendingName);}}
  static void wipe(File d){File[] l=d.listFiles();if(l!=null)for(File x:l){if(x.isDirectory())wipe(x);x.delete();}}
- protected void onDestroy(){if(isFinishing()){player.stop();wipe(getCacheDir());}super.onDestroy();}
+ protected void onDestroy(){if(isFinishing()){player.stop();if(!busy&&pending==null)wipe(getCacheDir());}super.onDestroy();}
  LinearLayout col(){LinearLayout l=new LinearLayout(this);l.setOrientation(1);return l;}
  TextView text(ViewGroup p,String s){TextView t=new TextView(this);t.setText(s);p.addView(t);return t;}
  void btn(ViewGroup p,String s,final Runnable r){Button b=new Button(this);b.setText(s);b.setAllCaps(false);b.setTextSize(13);b.setStateListAnimator(null);b.setMinWidth(0);b.setMinimumWidth(0);b.setPadding(dp(4),0,dp(4),0);
   boolean main=s.startsWith("Create video")||s.startsWith("Pilih")||s.startsWith("＋")||s.equals("Play");b.setTextColor(main?-1:BLUE);b.setBackground(bg(16,main?BLUE:0xffeceeff));
   b.setOnClickListener(new View.OnClickListener(){public void onClick(View v){r.run();}});
   boolean row=p instanceof LinearLayout&&((LinearLayout)p).getOrientation()==0;LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(row?0:-1,dp(46),row?1:0);lp.setMargins(dp(3),dp(5),dp(3),dp(3));p.addView(b,lp);}
- void say(final String s){ui.post(new Runnable(){public void run(){status.setText(s);if(!player.isFull)hero.setVisibility(0);java.util.regex.Matcher m=java.util.regex.Pattern.compile("(\\d+)/(\\d+)").matcher(s);if(m.find())bar.setProgress((int)(Long.parseLong(m.group(1))*1000/Math.max(1,Long.parseLong(m.group(2)))));}});}
+ void say(final String s){if(busy)Bg.update(s);ui.post(new Runnable(){public void run(){Main m=current;m.status.setText(s);if(!m.player.isFull)m.hero.setVisibility(0);java.util.regex.Matcher x=java.util.regex.Pattern.compile("(\\d+)/(\\d+)").matcher(s);if(x.find())m.bar.setProgress((int)(Long.parseLong(x.group(1))*1000/Math.max(1,Long.parseLong(x.group(2)))));}});}
  static String hash(InputStream in,OutputStream out)throws Exception{
   java.security.MessageDigest d=java.security.MessageDigest.getInstance("SHA-256");byte[] b=new byte[1<<16];int n;
   try{while((n=in.read(b))>0){d.update(b,0,n);if(out!=null)out.write(b,0,n);}}finally{in.close();}
@@ -95,27 +99,38 @@ public class Main extends Activity {
  void save(File f,String type,String name){outFile=f;startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(type).putExtra(Intent.EXTRA_TITLE,name),3);}
  interface Job{void run()throws Exception;}
  void work(final Job j){
-  if(busy)return; busy=true; closePlayer(); getWindow().addFlags(128);
+  if(busy)return; busy=true; closePlayer(); Bg.text="Working..."; startService(new Intent(this,Bg.class));
+  final Context app=getApplicationContext();
   new Thread(){public void run(){
    try{j.run();}catch(Throwable e){say("Failed: "+e);}
-   busy=false; ui.post(new Runnable(){public void run(){getWindow().clearFlags(128);refresh();ui.postDelayed(new Runnable(){public void run(){if(!busy&&playerBox.getVisibility()!=0)hero.setVisibility(8);}},4000);}});
+   busy=false; ui.post(new Runnable(){public void run(){Bg.finish(app);final Main m=current;m.refresh();m.deliver();
+    m.ui.postDelayed(new Runnable(){public void run(){if(!busy&&m.playerBox.getVisibility()!=0)m.hero.setVisibility(8);}},4000);}});
   }}.start();
+ }
+ // serahkan izin URI ke service (per 200) supaya tetap bisa dibaca setelah aplikasi ditutup
+ void hold(List<Uri> us,int flags){
+  for(int i=0;i<us.size();i+=200){ClipData c=ClipData.newRawUri("u",us.get(i));for(int k=i+1;k<Math.min(us.size(),i+200);k++)c.addItem(new ClipData.Item(us.get(k)));
+   Intent x=new Intent(this,Bg.class).addFlags(flags&3);x.setClipData(c);startService(x);}
  }
  static void copy(InputStream i,OutputStream o)throws IOException{byte[] b=new byte[1<<16];int n;while((n=i.read(b))>0)o.write(b,0,n);i.close();}
  protected void onActivityResult(int q,int r,final Intent d){
   if(r!=RESULT_OK||d==null)return;
-  if(q==1){
-   final List<Uri> us=new ArrayList<Uri>(); ClipData c=d.getClipData();
-   if(c!=null)for(int i=0;i<c.getItemCount();i++)us.add(c.getItemAt(i).getUri()); else us.add(d.getData());
+  if(busy){toast("Another task is still running");return;}
+  final List<Uri> us=new ArrayList<Uri>(); ClipData c=d.getClipData(); final Uri tree=q==5?d.getData():null;
+  if(q==1&&c!=null)for(int i=0;i<c.getItemCount();i++)us.add(c.getItemAt(i).getUri()); else us.add(d.getData());
+  hold(us,d.getFlags()|1);
+  if(q==1||q==5){
    work(new Job(){public void run()throws Exception{
-    final List<Pic> l=new ArrayList<Pic>();
-    for(Uri u:us){Pic p=new Pic();p.u=u;p.n="photo";
+    List<Pic> l=new ArrayList<Pic>();say("Reading photos...");
+    if(tree!=null){
+     Cursor k=getContentResolver().query(DocumentsContract.buildChildDocumentsUriUsingTree(tree,DocumentsContract.getTreeDocumentId(tree)),new String[]{"document_id","_display_name","last_modified","_size"},null,null,null);
+     try{while(k.moveToNext()){String n=k.getString(1);if(n==null||!n.toLowerCase(Locale.US).matches(".*[.](jpe?g|png|dng|heic|heif|webp|bmp|avif)"))continue;
+       Pic p=new Pic();p.u=DocumentsContract.buildDocumentUriUsingTree(tree,k.getString(0));p.n=n;p.t=k.getLong(2);p.size=k.getLong(3);l.add(p);}}finally{k.close();}
+    }else for(Uri u:us){Pic p=new Pic();p.u=u;p.n="photo";
      Cursor k=getContentResolver().query(u,null,null,null,null);
-     if(k.moveToFirst()){p.n=k.getString(k.getColumnIndex("_display_name"));int x=k.getColumnIndex("last_modified");if(x>=0)p.t=k.getLong(x);}k.close();
-     try{ParcelFileDescriptor f=getContentResolver().openFileDescriptor(u,"r");String s=new ExifInterface("/proc/self/fd/"+f.getFd()).getAttribute("DateTime");f.close();
-      if(s!=null)p.t=new java.text.SimpleDateFormat("yyyy:MM:dd HH:mm:ss",Locale.US).parse(s).getTime();}catch(Exception e){}
+     if(k.moveToFirst()){p.n=k.getString(k.getColumnIndex("_display_name"));int x=k.getColumnIndex("last_modified");if(x>=0)p.t=k.getLong(x);x=k.getColumnIndex("_size");if(x>=0)p.size=k.getLong(x);}k.close();
      l.add(p);say("Reading "+l.size()+"/"+us.size());}
-    pics=l;toast(l.size()+" photos ready. Tap Create video.");
+    pics=l;say(l.size()+" photos ready. Tap Create video.");
    }});
   } else if(q==2) work(new Job(){public void run()throws Exception{
     say("Importing...");File t=new File(lib,"import_"+System.currentTimeMillis()+".lvf");
@@ -154,6 +169,9 @@ public class Main extends Activity {
   final int m=sort.getSelectedItemPosition();
   work(new Job(){public void run()throws Exception{
    List<Pic> l=new ArrayList<Pic>(pics);
+   long need=100000000L;for(Pic p:l)need+=p.size;if(need>lib.getUsableSpace())throw new IOException("Not enough storage: need "+(need>>30)+" GB, free "+(lib.getUsableSpace()>>30)+" GB");
+   if(m>=2){int done=0;for(Pic p:l){say("Reading dates "+(++done)+"/"+l.size());
+     try{ParcelFileDescriptor pf=getContentResolver().openFileDescriptor(p.u,"r");String d=new ExifInterface("/proc/self/fd/"+pf.getFd()).getAttribute("DateTime");pf.close();if(d!=null)p.t=new java.text.SimpleDateFormat("yyyy:MM:dd HH:mm:ss",Locale.US).parse(d).getTime();}catch(Exception x){}}}
    Collections.sort(l,new Comparator<Pic>(){public int compare(Pic a,Pic b){int c=m<2?natural(a.n,b.n):Long.compare(a.t,b.t);if(c==0)c=natural(a.n,b.n);return m%2==0?c:-c;}});
    String name="timelapse_"+new java.text.SimpleDateFormat("yyyyMMdd_HHmmss",Locale.US).format(new Date())+".lvf";
    File tmp=new File(lib,name+".part");Set<String> used=new HashSet<String>();JSONArray arr=new JSONArray();
@@ -177,7 +195,7 @@ public class Main extends Activity {
   BitmapFactory.Options o=new BitmapFactory.Options();
   if(max>0){o.inJustDecodeBounds=true;BitmapFactory.decodeFile(t.getPath(),o);o.inJustDecodeBounds=false;o.inSampleSize=1;while(Math.max(o.outWidth,o.outHeight)/o.inSampleSize>max)o.inSampleSize*=2;}
   Bitmap b=BitmapFactory.decodeFile(t.getPath(),o);if(b==null)throw new IOException("Cannot decode "+name);
-  int e=new ExifInterface(t.getPath()).getAttributeInt("Orientation",1),deg=e==6?90:e==3?180:e==8?270:0;t.delete();
+  int e=new ExifInterface(t.getPath()).getAttributeInt("Orientation",1),deg=name.toLowerCase(Locale.US).matches(".*[.](heic|heif|avif)")?0:e==6?90:e==3?180:e==8?270:0;t.delete();
   if(deg!=0){Matrix x=new Matrix();x.postRotate(deg);b=Bitmap.createBitmap(b,0,0,b.getWidth(),b.getHeight(),x,true);}
   return b;
  }
@@ -282,7 +300,7 @@ public class Main extends Activity {
    }}catch(Exception e){c.release();throw e;}finally{pool.shutdownNow();pool.awaitTermination(1,TimeUnit.MINUTES);}
    c.stop();c.release();mx.stop();mx.release();z.close();
    say("MP4 ready "+w+"x"+h+(w!=sw||h!=sh?" (scaled down: encoder limit)":""));
-   final File res=out;ui.post(new Runnable(){public void run(){save(res,"video/mp4",f.getName().replace(".lvf",".mp4"));}});
+   pending=out;pendingName=f.getName().replace(".lvf",".mp4");say("MP4 ready, open StarPack to save it");
   }});
  }
  static byte[] yuv(Bitmap b,int w,int h){
