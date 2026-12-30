@@ -11,10 +11,10 @@ public class Player extends FrameLayout {
   mask=new View(m){Paint p=new Paint(1);protected void onDraw(Canvas c){Path x=new Path();x.setFillType(Path.FillType.EVEN_ODD);x.addRect(0,0,getWidth(),getHeight(),Path.Direction.CW);x.addRoundRect(new RectF(0,0,getWidth(),getHeight()),m.dp(18),m.dp(18),Path.Direction.CW);p.setColor(0xfff4f4fd);c.drawPath(x,p);}};
   addView(mask,new LayoutParams(-1,-1));
   ui=new FrameLayout(m);ui.setBackgroundColor(0x55000000);addView(ui,new LayoutParams(-1,-1));ui.setVisibility(8);
-  play=key("❚❚",30,17,0,new Runnable(){public void run(){toggle();}});
-  close=key("✕",22,53,8,new Runnable(){public void run(){m.closePlayer();}});
+  play=key("pause",36,17,0,new Runnable(){public void run(){toggle();}});
+  close=key("x",24,53,8,new Runnable(){public void run(){m.closePlayer();}});
   info=key("",12,51,8,null);
-  full=key("⛶",24,85,8,new Runnable(){public void run(){m.fullscreen(!isFull);}});
+  full=key("maximize",22,85,8,new Runnable(){public void run(){m.fullscreen(!isFull);}});
   seek=new SeekBar(m);LayoutParams sp=new LayoutParams(-1,m.dp(40),80);sp.setMargins(m.dp(8),0,m.dp(56),m.dp(6));ui.addView(seek,sp);
   seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
    public void onProgressChanged(SeekBar s,int v,boolean user){if(user)label(v);}
@@ -27,11 +27,11 @@ public class Player extends FrameLayout {
   OnTouchListener t=new OnTouchListener(){public boolean onTouch(View v,MotionEvent e){return g.onTouchEvent(e);}};
   setOnTouchListener(t);ui.setOnTouchListener(t);
  }
- TextView key(String s,int size,int gravity,int margin,final Runnable r){TextView t=new TextView(m);t.setText(s);t.setTextColor(-1);t.setTextSize(size);t.setGravity(17);t.setShadowLayer(6,0,0,0xff000000);t.setPadding(m.dp(12),m.dp(8),m.dp(12),m.dp(8));
+ TextView key(String s,int size,int gravity,int margin,final Runnable r){TextView t=new TextView(m);t.setTextColor(-1);t.setGravity(17);if(r!=null){t.setTextSize(0);m.icon(t,s,-1,size);t.setContentDescription(s);}else{t.setText(s);t.setTextSize(size);}t.setShadowLayer(6,0,0,0xff000000);t.setPadding(m.dp(12),m.dp(8),m.dp(12),m.dp(8));
   if(r!=null)t.setOnClickListener(new OnClickListener(){public void onClick(View v){r.run();show();}});LayoutParams p=new LayoutParams(-2,-2,gravity);p.setMargins(m.dp(margin),m.dp(margin),m.dp(margin),m.dp(margin));ui.addView(t,p);return t;}
  final Runnable hide=new Runnable(){public void run(){if(playing)ui.setVisibility(8);}};
  void show(){ui.setVisibility(0);h.removeCallbacks(hide);h.postDelayed(hide,3000);}
- void setFull(boolean f){isFull=f;mask.setVisibility(f?8:0);close.setVisibility(f?8:0);full.setText(f?"🗗":"⛶");}
+ void setFull(boolean f){isFull=f;mask.setVisibility(f?8:0);close.setVisibility(f?8:0);m.icon(full,f?"minimize":"maximize",-1,22);}
  void open(File f,boolean rawMode)throws Exception{
   stop();JSONObject j=Main.meta(f);frames=j.getJSONArray("frames");fps=j.getDouble("fps");file=f;raw=rawMode;pos=0;cap=0;
   if(gl!=null){removeView(gl);gl=null;renderer=null;}
@@ -78,7 +78,7 @@ public class Player extends FrameLayout {
  }};
  void label(int i){info.setText(time(i)+" / "+time(frames.length()-1)+"  ·  "+(i+1)+"/"+frames.length());}
  String time(int i){int s=(int)(i/fps);return String.format(Locale.US,"%d:%02d",s/60,s%60);}
- void icon(){play.setText(playing?"❚❚":"▶");}
+ void icon(){m.icon(play,playing?"pause":"play",-1,36);}
  void toggle(){if(!playing&&pos>=frames.length()-1){playing=true;start(0,false);}else{playing=!playing;next=0;tick.run();}icon();}
  void seekTo(int i){i=Math.max(0,Math.min(frames.length()-1,i));start(i,false);icon();}
  void stopEngine(){h.removeCallbacks(tick);if(producer!=null)producer.interrupt();producer=null;q=null;}

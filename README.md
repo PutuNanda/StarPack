@@ -1,8 +1,10 @@
 # StarPack 📦✨
 
+<img src="res/drawable-nodpi/icon_art.png" width="128" alt="StarPack icon">
+
 Aplikasi Android untuk mengemas ratusan foto timelapse menjadi satu file **.lvf** tanpa mengubah isi fotonya.
 
-**Unduh APK:** [apk/StarPack-v1.9.apk](apk/StarPack-v1.9.apk) (Android 8.0+)
+**Unduh APK:** [apk/StarPack-v2.1.apk](apk/StarPack-v2.1.apk) (Android 8.0+)
 
 ## Fitur
 - Impor JPG, PNG, DNG; atur FPS dan urutan (nama atau tanggal)
@@ -29,4 +31,6 @@ ZIP biasa berisi:
 Lihat komentar di `build.sh`.
 
 ## Lisensi
+Ikon dari [Lucide](https://lucide.dev) (lisensi ISC, lihat `LICENSE-lucide`).
+
 MIT, lihat [LICENSE](LICENSE).

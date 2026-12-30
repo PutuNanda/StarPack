@@ -15,6 +15,14 @@ public class Main extends Activity {
  TextView stat(LinearLayout row,String name){LinearLayout l=col();l.setGravity(17);l.setPadding(0,dp(14),0,dp(14));l.setBackground(bg(20,GLASS));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.setMargins(dp(3),0,dp(3),0);row.addView(l,lp);TextView v=label(l,"0",20,INK);v.setGravity(17);label(l,name,12,GREY).setGravity(17);return v;}
  SharedPreferences prefs(){return getSharedPreferences("settings",0);}
  void orient(){setRequestedOrientation(player!=null&&player.isFull?10:prefs().getBoolean("rotate",false)?4:1);}
+ void icon(TextView t,String name,int color,int size){
+  android.graphics.drawable.Drawable d=getResources().getDrawable(getResources().getIdentifier("ic_"+name,"drawable",getPackageName())).mutate();
+  d.setTint(color);d.setBounds(0,0,dp(size),dp(size));t.setCompoundDrawables(null,d,null,null);
+ }
+ void navItem(String text,String name,final int page){
+  btn(nav,text,new Runnable(){public void run(){page(page);}});Button b=(Button)nav.getChildAt(nav.getChildCount()-1);
+  boolean main=page==1;b.setTextColor(main?-1:BLUE);b.setBackground(bg(16,main?BLUE:0xffeceeff));b.setTextSize(11);b.getLayoutParams().height=dp(56);b.setPadding(0,dp(7),0,0);b.setGravity(49);icon(b,name,main?-1:BLUE,22);
+ }
  void page(int t){closePlayer();tab=t;LinearLayout[] a={home,make,edit,set};for(int i=0;i<4;i++)a[i].setVisibility(i==t?0:8);fab.setVisibility(t==0?0:8);sv.scrollTo(0,0);if(t==2)editPage();}
  protected void onCreate(Bundle b){
   super.onCreate(b); lib=new File(getFilesDir(),"lvf"); lib.mkdirs(); wipe(getCacheDir()); for(File x:lib.listFiles())if(x.getName().endsWith(".part"))x.delete();
@@ -25,7 +33,7 @@ public class Main extends Activity {
   root=col();root.setPadding(dp(18),dp(16),dp(18),dp(90));sv.addView(root);
   header=new LinearLayout(this);header.setGravity(80);root.addView(header);label(header,"StarPack",30,INK);
   TextView sub=label(header,"  Timelapse Studio",12,GREY);sub.setPadding(0,0,0,dp(5));sub.setLayoutParams(new LinearLayout.LayoutParams(0,-2,1));
-  TextView gear=label(header,"⚙",26,INK);gear.setPadding(dp(10),0,dp(4),0);gear.setOnClickListener(new View.OnClickListener(){public void onClick(View v){page(3);}});
+  TextView gear=label(header,"",0,INK);gear.setTextSize(0);gear.setContentDescription("Settings");gear.setPadding(dp(10),dp(6),dp(4),dp(6));icon(gear,"settings",INK,26);gear.setOnClickListener(new View.OnClickListener(){public void onClick(View v){page(3);}});
   hero=card(root,0xff5b7cfa,0xff8b5cf6);status=label(hero,"",16,-1);
   bar=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);bar.setMax(1000);bar.setProgressTintList(android.content.res.ColorStateList.valueOf(-1));hero.addView(bar,new LinearLayout.LayoutParams(-1,dp(14)));hero.setVisibility(8);
   home=col();make=col();edit=col();set=col();root.addView(home);root.addView(make);root.addView(edit);root.addView(set);
@@ -41,10 +49,8 @@ public class Main extends Activity {
   LinearLayout sc=card(set);label(sc,"Settings",20,INK);CheckBox cb=new CheckBox(this);cb.setText("Allow rotation on home screen");cb.setChecked(prefs().getBoolean("rotate",false));sc.addView(cb);
   cb.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener(){public void onCheckedChanged(CompoundButton x,boolean on){prefs().edit().putBoolean("rotate",on).commit();orient();}});
   nav=new LinearLayout(this);nav.setPadding(dp(12),dp(6),dp(12),dp(8));nav.setBackgroundColor(0xeeffffff);all.addView(nav);
-  btn(nav,"⌂ Home",new Runnable(){public void run(){page(0);}});
-  btn(nav,"＋ Create",new Runnable(){public void run(){page(1);}});
-  btn(nav,"✎ Edit video",new Runnable(){public void run(){page(2);}});
-  fab=new TextView(this);fab.setText("⇩");fab.setTextSize(26);fab.setTextColor(-1);fab.setGravity(17);fab.setContentDescription("Import");fab.setBackground(bg(28,BLUE));fab.setElevation(dp(6));
+  navItem("Home","house",0);navItem("Create","plus",1);navItem("Edit video","square_pen",2);
+  fab=new TextView(this);fab.setTextSize(0);fab.setGravity(49);fab.setPadding(0,dp(16),0,0);icon(fab,"download",-1,24);fab.setContentDescription("Import");fab.setBackground(bg(28,BLUE));fab.setElevation(dp(6));
   FrameLayout.LayoutParams fp=new FrameLayout.LayoutParams(dp(56),dp(56),85);fp.setMargins(0,0,dp(20),dp(84));screen.addView(fab,fp);
   fab.setOnClickListener(new View.OnClickListener(){public void onClick(View v){if(!busy)pick(2,false);}});
   page(0);refresh();
@@ -232,7 +238,7 @@ public class Main extends Activity {
   list.removeAllViews();int n=0,frames=0;long size=0;
   for(final File f:videos()){n++;size+=f.length();try{frames+=meta(f).getJSONArray("frames").length();}catch(Exception e){}
    LinearLayout c=row(list,f);c.getChildAt(0).setOnClickListener(new View.OnClickListener(){public void onClick(View v){play(f,false);}});
-   TextView dots=label(c,"⋮",24,GREY);dots.setGravity(17);dots.setLayoutParams(new LinearLayout.LayoutParams(dp(44),dp(48)));
+   TextView dots=label(c,"",0,GREY);dots.setTextSize(0);dots.setContentDescription("Menu");dots.setGravity(49);dots.setPadding(0,dp(13),0,0);icon(dots,"ellipsis_vertical",GREY,22);dots.setLayoutParams(new LinearLayout.LayoutParams(dp(44),dp(48)));
    dots.setOnClickListener(new View.OnClickListener(){public void onClick(View v){
     new AlertDialog.Builder(Main.this).setItems(new String[]{"Play RAW (GPU)","Rename","Convert to MP4","Export","Delete"},new DialogInterface.OnClickListener(){public void onClick(DialogInterface d,int w){
      if(w==0)play(f,true);else if(w==1)rename(f);else if(w==2)toMp4(f);else if(w==3){if(!busy)save(f,"application/octet-stream",f.getName());}else delete(f);}}).show();}});
