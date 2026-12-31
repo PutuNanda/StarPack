@@ -333,31 +333,45 @@ public class Main extends Activity {
    File out=new File(getCacheDir(),"out.mp4");MediaCodec c=MediaCodec.createByCodecName(codec);c.configure(fm,null,null,1);c.start();
    MediaMuxer mx=new MediaMuxer(out.getPath(),0);MediaCodec.BufferInfo info=new MediaCodec.BufferInfo();int track=-1,n=a.length(),i=0,next=0;boolean sent=false;
    ActivityManager.MemoryInfo mi=new ActivityManager.MemoryInfo();((ActivityManager)getSystemService(ACTIVITY_SERVICE)).getMemoryInfo(mi);
-   int workers=(int)Math.max(1,Math.min(Runtime.getRuntime().availableProcessors()-2,(mi.availMem-mi.threshold)*6/10/Math.max(200000000L,sw*(long)sh*24L)));
+   // semua core dipakai, kecuali RAM tidak cukup (sekitar 250 MB per worker)
+   int workers=(int)Math.max(1,Math.min(Runtime.getRuntime().availableProcessors(),(mi.availMem-mi.threshold)*8/10/250000000L));
    final ZipFile zf=z;final int fw=w,fh=h;
+   // satu antrean bersama: core yang selesai langsung mengambil frame berikutnya
    ExecutorService pool=Executors.newFixedThreadPool(workers);ArrayDeque<Future<byte[]>> jobs=new ArrayDeque<Future<byte[]>>();
-   byte[] last=null;int bad=0,segment=0;long moved=SystemClock.uptimeMillis();
+   byte[] last=null;int bad=0,segment=0,written=0,retries=0,stuckAt=-1;Set<Integer> skip=new HashSet<Integer>();long moved=SystemClock.uptimeMillis();
    try{while(true){
-    if(SystemClock.uptimeMillis()-moved>60000)throw new IOException("The video encoder stopped responding at frame "+(i+1)+" of "+n);
-    while(next<n&&jobs.size()<workers+1){final String name=a.getJSONObject(next++).getString("file");
+    if(SystemClock.uptimeMillis()-moved>20000){
+     // encoder macet: buat baru, ulangi dari frame terakhir yang tersimpan, lewati pelakunya
+     String bn=a.getJSONObject(Math.min(written,n-1)).getString("file");bn=bn.substring(bn.lastIndexOf('/')+1);
+     retries=written>stuckAt+40?1:retries+1;if(written>stuckAt+40)stuckAt=written;
+     if(retries>4)throw new IOException("Encoder stuck near frame "+(written+1)+" of "+n+" ("+bn+")");
+     if(retries>1)for(int k=written;k<Math.min(n,stuckAt+(8<<(retries-2)));k++)skip.add(k);
+     try{c.release();}catch(Exception x){}
+     c=MediaCodec.createByCodecName(codec);c.configure(fm,null,null,1);c.start();
+     for(Future<byte[]> f2:jobs)f2.cancel(true);jobs.clear();i=next=segment=written;sent=false;moved=SystemClock.uptimeMillis();
+     toast("Encoder stalled at "+bn+", still continuing");}
+    while(next<n&&jobs.size()<workers*2){final String name=a.getJSONObject(next++).getString("file");
      jobs.add(pool.submit(new Callable<byte[]>(){public byte[] call()throws Exception{
-      Bitmap b=frame(zf,name,0,"conv"+Thread.currentThread().getId());
-      if(b.getWidth()!=fw||b.getHeight()!=fh){Bitmap r=Bitmap.createBitmap(fw,fh,Bitmap.Config.ARGB_8888);float k=Math.min(fw/(float)b.getWidth(),fh/(float)b.getHeight()),ow=b.getWidth()*k,oh=b.getHeight()*k;new Canvas(r).drawBitmap(b,null,new RectF((fw-ow)/2,(fh-oh)/2,(fw+ow)/2,(fh+oh)/2),new Paint(2));b.recycle();b=r;}
-      byte[] d=yuv(b,fw,fh);b.recycle();return d;}}));}
+      for(int tries=0;;tries++)try{
+       Bitmap b=frame(zf,name,0,"conv"+Thread.currentThread().getId());
+       if(b.getWidth()!=fw||b.getHeight()!=fh){Bitmap r=Bitmap.createBitmap(fw,fh,Bitmap.Config.ARGB_8888);float k=Math.min(fw/(float)b.getWidth(),fh/(float)b.getHeight()),ow=b.getWidth()*k,oh=b.getHeight()*k;new Canvas(r).drawBitmap(b,null,new RectF((fw-ow)/2,(fh-oh)/2,(fw+ow)/2,(fh+oh)/2),new Paint(2));b.recycle();b=r;}
+       byte[] d=yuv(b,fw,fh);b.recycle();return d;
+      }catch(OutOfMemoryError e){if(tries>=5)throw e;Thread.sleep(400*(tries+1));}}}));}
     if(!sent){int ix=c.dequeueInputBuffer(10000);if(ix>=0){
-     if(i<n&&i-segment<500){byte[] d;try{d=jobs.poll().get(60,TimeUnit.SECONDS);}catch(TimeoutException x){throw new IOException("Stuck reading frame "+(i+1)+" of "+n);}catch(ExecutionException x){bad++;d=last;if(d==null){d=new byte[w*h*3/2];Arrays.fill(d,w*h,d.length,(byte)128);}}last=d;moved=SystemClock.uptimeMillis();int cap=c.getInputBuffer(ix).capacity();fill(c.getInputImage(ix),d,w,h);
-      c.queueInputBuffer(ix,0,Math.min(cap,d.length),(long)(i*1000000/rate),0);i++;say("Convert "+i+"/"+n+" ("+w+"x"+h+", "+workers+" worker)");}
-     else{c.queueInputBuffer(ix,0,0,(long)(n*1000000/rate),MediaCodec.BUFFER_FLAG_END_OF_STREAM);sent=true;}}}
+     if(i<n&&i-segment<500){byte[] d;try{d=jobs.poll().get(90,TimeUnit.SECONDS);}catch(TimeoutException x){throw new IOException("Stuck reading "+a.getJSONObject(i).getString("file"));}catch(ExecutionException x){bad++;d=last;}
+      if(skip.contains(i))d=last;if(d==null){d=new byte[w*h*3/2];Arrays.fill(d,w*h,d.length,(byte)128);}last=d;
+      int cap=c.getInputBuffer(ix).capacity();fill(c.getInputImage(ix),d,w,h);
+      c.queueInputBuffer(ix,0,Math.min(cap,d.length),(long)(i*1000000/rate),0);i++;moved=SystemClock.uptimeMillis();say("Convert "+i+"/"+n+" ("+w+"x"+h+", "+workers+" workers)");}
+     else{c.queueInputBuffer(ix,0,0,(long)(i*1000000/rate),MediaCodec.BUFFER_FLAG_END_OF_STREAM);sent=true;}}}
     boolean end=false;int o=c.dequeueOutputBuffer(info,10000);
-    while(o!=MediaCodec.INFO_TRY_AGAIN_LATER&&!end){moved=SystemClock.uptimeMillis();
+    while(o!=MediaCodec.INFO_TRY_AGAIN_LATER&&!end){
      if(o==MediaCodec.INFO_OUTPUT_FORMAT_CHANGED){if(track<0){track=mx.addTrack(c.getOutputFormat());mx.start();}}
-     else if(o>=0){if(info.size>0&&(info.flags&MediaCodec.BUFFER_FLAG_CODEC_CONFIG)==0)mx.writeSampleData(track,c.getOutputBuffer(o),info);
+     else if(o>=0){if(info.size>0&&(info.flags&MediaCodec.BUFFER_FLAG_CODEC_CONFIG)==0){mx.writeSampleData(track,c.getOutputBuffer(o),info);written++;moved=SystemClock.uptimeMillis();}
       c.releaseOutputBuffer(o,false);end=(info.flags&MediaCodec.BUFFER_FLAG_END_OF_STREAM)!=0;}
      if(!end)o=c.dequeueOutputBuffer(info,0);}
     if(end){
-     // encoder diganti tiap 500 frame: sebagian encoder HP berhenti merespons setelah ribuan frame
      if(i<n){c.stop();c.release();c=MediaCodec.createByCodecName(codec);c.configure(fm,null,null,1);c.start();segment=i;sent=false;moved=SystemClock.uptimeMillis();}
-     else{if(bad>0)toast(bad+" unreadable frames were skipped");break;}}
+     else{if(bad+skip.size()>0)toast((bad+skip.size())+" problem frames were skipped");break;}}
    }}catch(Exception e){c.release();throw e;}finally{pool.shutdownNow();pool.awaitTermination(1,TimeUnit.MINUTES);}
    c.stop();c.release();mx.stop();mx.release();z.close();
    say("MP4 ready "+w+"x"+h+(w!=sw||h!=sh?" (scaled down: encoder limit)":""));
