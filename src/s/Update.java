@@ -12,7 +12,7 @@ public class Update {
     m.ui.post(new Runnable(){public void run(){
      if(!newer){if(manual)m.toast("You have the latest version");return;}
      if(Main.busy||m.isFinishing()){if(manual)m.toast("Finish the current task first");return;}
-     new AlertDialog.Builder(m).setTitle("Update available").setMessage("Do you want to update to version "+v.optString("versionName")+"?").setPositiveButton("Update",new DialogInterface.OnClickListener(){public void onClick(DialogInterface d,int w){install(m,v);}}).setNegativeButton("Later",null).show();
+     Ui.modal(m,Ui.INFO,"Update available","Do you want to update to version "+v.optString("versionName")+"?",null,"Update",new Runnable(){public void run(){install(m,v);}});
     }});
    }catch(Exception e){if(manual)m.toast("Could not check for updates");}
   }}.start();
