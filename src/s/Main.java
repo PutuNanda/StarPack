@@ -1,5 +1,5 @@
 package s;
-import android.app.*; import android.content.*; import android.database.Cursor; import android.graphics.*; import android.media.*;
+import android.app.*; import android.widget.VideoView; import android.content.*; import android.database.Cursor; import android.graphics.*; import android.media.*;
 import android.net.Uri; import android.os.*; import android.provider.DocumentsContract; import android.view.*; import android.widget.*;
 import java.io.*; import java.util.*; import java.util.concurrent.*; import java.util.zip.*; import org.json.*;
 public class Main extends Activity {
@@ -29,7 +29,8 @@ public class Main extends Activity {
  void page(int t){closePlayer();tab=t;LinearLayout[] a={home,make,edit,set};for(int i=0;i<4;i++)a[i].setVisibility(i==t?0:8);fab.setVisibility(t==0?0:8);sv.scrollTo(0,0);if(t==2)editPage();busyUi();}
  protected void onCreate(Bundle b){
   super.onCreate(b); lib=new File(getFilesDir(),"lvf"); lib.mkdirs(); current=this; if(!busy&&pending==null){wipe(getCacheDir()); for(File x:lib.listFiles())if(x.getName().endsWith(".part"))x.delete();}
-  if(Build.VERSION.SDK_INT>=33)requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},9);
+  if(Build.VERSION.SDK_INT>=33)requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS","android.permission.READ_MEDIA_IMAGES","android.permission.ACCESS_MEDIA_LOCATION"},9);
+  else requestPermissions(new String[]{"android.permission.READ_EXTERNAL_STORAGE","android.permission.ACCESS_MEDIA_LOCATION"},9);
   getWindow().setStatusBarColor(0xffeef0ff);getWindow().getDecorView().setSystemUiVisibility(8192);orient();
   screen=new FrameLayout(this);setContentView(screen);
   LinearLayout all=col();all.setBackground(bg(0,0xffeef0ff,0xfff8f8fc,0xffe6e0ff));screen.addView(all);
@@ -57,14 +58,15 @@ public class Main extends Activity {
   label(options,"FPS",14,GREY);fps=new EditText(this);fps.setInputType(2|8192);fps.setText("30");options.addView(fps);
   label(options,"Sort by",14,GREY);sort=new Spinner(this);sort.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"Name A-Z","Name Z-A","Date: oldest first","Date: newest first"}));options.addView(sort);
   btn(options,"Create video",new Runnable(){public void run(){create();}});createBtn=(Button)options.getChildAt(options.getChildCount()-1);
-  label(edit,"Edit video",20,INK);btn(edit,"Import LVF from storage",new Runnable(){public void run(){if(!busy)pick(2,false);}});editList=col();edit.addView(editList);
+  label(edit,"Edit video",20,INK);editList=col();edit.addView(editList);
   LinearLayout sc=card(set);label(sc,"Settings",20,INK);CheckBox cb=new CheckBox(this);cb.setText("Allow rotation on home screen");cb.setChecked(prefs().getBoolean("rotate",false));sc.addView(cb);
   cb.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener(){public void onCheckedChanged(CompoundButton x,boolean on){prefs().edit().putBoolean("rotate",on).commit();orient();}});
   nav=new LinearLayout(this);nav.setPadding(dp(12),dp(6),dp(12),dp(8));nav.setBackgroundColor(0xeeffffff);all.addView(nav);
   navItem("Home","house",0);navItem("Create","plus",1);navCreate=(Button)nav.getChildAt(nav.getChildCount()-1);navItem("Edit video","square_pen",2);
   fab=new TextView(this);fab.setTextSize(0);fab.setGravity(49);fab.setPadding(0,dp(16),0,0);icon(fab,"download",-1,24);fab.setContentDescription("Import");fab.setBackground(bg(28,BLUE));fab.setElevation(dp(6));
   FrameLayout.LayoutParams fp=new FrameLayout.LayoutParams(dp(56),dp(56),85);fp.setMargins(0,0,dp(20),dp(84));screen.addView(fab,fp);
-  fab.setOnClickListener(new View.OnClickListener(){public void onClick(View v){if(!busy)pick(2,false);}});
+  fab.setOnClickListener(new View.OnClickListener(){public void onClick(View v){if(busy)return;
+   if(folder==1||folder==2)startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(folder==1?"video/*":"audio/*"),folder==1?7:8);else pick(2,false);}});
   page(0);refresh();busyUi();
   btn(sc,"Check for updates",new Runnable(){public void run(){Update.check(Main.this,true);}});
   try{label(sc,"Version "+getPackageManager().getPackageInfo(getPackageName(),0).versionName,12,GREY);}catch(Exception e){}
@@ -136,7 +138,8 @@ public class Main extends Activity {
     say("Checking "+(i+1)+"/"+a.length());}
   }finally{z.close();}
  }
- void pick(int code,boolean many){startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(many?"image/*":"*/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE,many),code);}
+ void pick(int code,boolean many){Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE,many);
+  if(many)i.putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"image/*"});startActivityForResult(i,code);}
  void save(File f,String type,String name){outFile=f;startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(type).putExtra(Intent.EXTRA_TITLE,name),3);}
  interface Job{void run()throws Exception;}
  void work(final Job j){
@@ -157,6 +160,7 @@ public class Main extends Activity {
  }
  static void copy(InputStream i,OutputStream o)throws IOException{byte[] b=new byte[1<<16];int n;while((n=i.read(b))>0)o.write(b,0,n);i.close();}
  protected void onActivityResult(int q,int r,final Intent d){
+  final int q_=q;
   if(r!=RESULT_OK||d==null)return;
   if(busy){toast("Another task is still running");return;}
   final List<Uri> us=new ArrayList<Uri>(); ClipData c=d.getClipData(); final Uri tree=q==5?d.getData():null;
@@ -179,8 +183,15 @@ public class Main extends Activity {
      verify(t);cancellable=false;if(!t.renameTo(new File(lib,t.getName().replace(".part",""))))throw new IOException("Import failed");ok=true;toast("Imported and verified ✅");
     }finally{if(!ok)t.delete();}
    }});
+  else if(q==7||q==8) work(new Job(){public void run()throws Exception{
+    cancellable(3);say("Importing...");String name=q_==7?"video.mp4":"audio";
+    Cursor k=getContentResolver().query(d.getData(),null,null,null,null);if(k!=null){if(k.moveToFirst())name=k.getString(k.getColumnIndex("_display_name"));k.close();}
+    File to=unique(media(q_==7?"mp4":"audio"),name),t=new File(to.getPath()+".part");boolean ok=false;
+    try{OutputStream o=new FileOutputStream(t);try{copy(counted(getContentResolver().openInputStream(d.getData()),"Importing",0),o);}finally{o.close();}
+     cancellable=false;ok=t.renameTo(to);toast(ok?"Saved "+to.getName()+" ✅":"Import failed");}finally{if(!ok)t.delete();}
+   }});
   else if(q==4) work(new Job(){public void run()throws Exception{
-    cancellable(2);Uri tree=d.getData(),dir=DocumentsContract.buildDocumentUriUsingTree(tree,DocumentsContract.getTreeDocumentId(tree));
+    cancellable(0);Uri tree=d.getData(),dir=DocumentsContract.buildDocumentUriUsingTree(tree,DocumentsContract.getTreeDocumentId(tree));
     JSONArray a=meta(outFile).getJSONArray("frames");ZipFile z=new ZipFile(outFile);List<Uri> made=new ArrayList<Uri>();boolean ok=false;
     try{for(int i=0;i<a.length();i++){JSONObject o=a.getJSONObject(i);String name=o.getString("file");
       say("Extracting "+(i+1)+"/"+a.length());
@@ -191,7 +202,6 @@ public class Main extends Activity {
     }finally{z.close();if(!ok){cancellable=false;say("Removing unfinished files...");for(Uri u:made)remove(u);}}
     toast("Extracted "+a.length()+" original images ✅");
    }});
-  else if(q==6) toMp4(outFile,d.getData());
   else work(new Job(){public void run()throws Exception{
     cancellable(0);boolean ok=false;try{deliverTo(outFile,d.getData());ok=true;}finally{if(!ok)remove(d.getData());}
     cancellable=false;toast("Saved and verified ✅");}});
@@ -284,15 +294,26 @@ public class Main extends Activity {
   }finally{r.close();}
  }
  void rename(final File f){
-  if(busy)return;final EditText in=new EditText(this);in.setSingleLine();in.setText(f.getName().replace(".lvf",""));in.selectAll();
+  if(busy)return;String old=f.getName();int dot=old.lastIndexOf('.');final String ext=dot<0?"":old.substring(dot);
+  final EditText in=new EditText(this);in.setSingleLine();in.setText(dot<0?old:old.substring(0,dot));in.selectAll();
   Ui.modal(this,Ui.INFO,"Rename",null,in,"Save",new Runnable(){public void run(){
-   String n=in.getText().toString().trim().replaceAll("[\\\\/:*?\"<>|]","_");if(n.toLowerCase(Locale.US).endsWith(".lvf"))n=n.substring(0,n.length()-4);
+   String n=in.getText().toString().trim().replaceAll("[\\\\/:*?\"<>|]","_");
    if(n.length()==0||n.length()>100){toast("Invalid name");return;}
-   File to=new File(lib,n+".lvf");if(to.equals(f))return;if(to.exists()){toast("That name is already used");return;}
+   File to=new File(f.getParentFile(),n+ext);if(to.equals(f))return;if(to.exists()){toast("That name is already used");return;}
    closePlayer();wipe(new File(getCacheDir(),"proxy/"+f.getName()));if(!f.renameTo(to))toast("Rename failed");refresh();}});
  }
  void delete(final File f){
-  if(busy)return;Ui.modal(this,Ui.ERR,"Delete video?",f.getName(),null,"Delete",new Runnable(){public void run(){closePlayer();f.delete();wipe(new File(getCacheDir(),"proxy/"+f.getName()));refresh();}});
+  if(busy)return;Ui.modal(this,Ui.ERR,"Delete file?",f.getName(),null,"Delete",new Runnable(){public void run(){closePlayer();f.delete();wipe(new File(getCacheDir(),"proxy/"+f.getName()));refresh();}});
+ }
+ static int folder=-1;static final String[] FOLDERS={"My LVF","My MP4","My Audios","My Projects"};
+ File media(String n){File d=new File(getFilesDir(),n);d.mkdirs();return d;}
+ static File unique(File dir,String name){name=name.replaceAll("[\\\\/:*?\"<>|]","_");int dot=name.lastIndexOf('.');String a=dot<0?name:name.substring(0,dot),b=dot<0?"":name.substring(dot);File f=new File(dir,name);for(int i=2;f.exists();i++)f=new File(dir,a+" ("+i+")"+b);return f;}
+ List<File> files(int k){if(k==0)return videos();List<File> l=new ArrayList<File>();if(k<3)for(File f:media(k==1?"mp4":"audio").listFiles())if(!f.getName().endsWith(".part"))l.add(f);Collections.sort(l);return l;}
+ // pemutar sederhana untuk MP4 dan audio
+ void watch(File f){
+  Dialog d=new Dialog(this,android.R.style.Theme_Black_NoTitleBar_Fullscreen);FrameLayout box=new FrameLayout(this);final VideoView v=new VideoView(this);box.addView(v,new FrameLayout.LayoutParams(-1,-1,17));d.setContentView(box);
+  final MediaController mc=new MediaController(d.getContext());mc.setAnchorView(box);v.setMediaController(mc);v.setVideoPath(f.getPath());
+  v.setOnPreparedListener(new MediaPlayer.OnPreparedListener(){public void onPrepared(MediaPlayer p){v.start();mc.show(0);}});d.show();
  }
  List<File> videos(){List<File> l=new ArrayList<File>();for(File f:lib.listFiles())if(f.getName().endsWith(".lvf"))l.add(f);Collections.sort(l);return l;}
  LinearLayout row(ViewGroup p,final File f){
@@ -304,31 +325,41 @@ public class Main extends Activity {
   final EditText in=new EditText(this);in.setInputType(2|8192);in.setHint("1-120");
   Ui.modal(this,Ui.INFO,"New FPS",null,in,"Save",new Runnable(){public void run(){
    try{final double n=Double.parseDouble(in.getText().toString());if(!(n>=1&&n<=120))throw new NumberFormatException();
-    work(new Job(){public void run()throws Exception{setFps(f,n);toast("FPS updated ✅");ui.post(new Runnable(){public void run(){current.editPage();}});}});
+    work(new Job(){public void run()throws Exception{setFps(f,n);toast("FPS updated ✅");}});
    }catch(NumberFormatException x){toast("FPS must be 1-120");}}});
  }
  void editPage(){
-  editList.removeAllViews();
-  for(final File f:videos())row(editList,f).setOnClickListener(new View.OnClickListener(){public void onClick(View v){
-   if(busy){toast("Another task is still running");return;}
-   Ui.menu(Main.this,v,new String[]{"Extract original images","Edit FPS"},new String[]{"download","square_pen"},new Runnable[]{
-    new Runnable(){public void run(){outFile=f;startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE),4);}},
-    new Runnable(){public void run(){editFps(f);}}});}});
+  editList.removeAllViews();label(card(editList),"The timeline editor arrives in the next update.",14,GREY);
  }
  void refresh(){
   list.removeAllViews();int n=0,frames=0;long size=0;
-  for(final File f:videos()){n++;size+=f.length();try{frames+=meta(f).getJSONArray("frames").length();}catch(Exception e){}
-   LinearLayout c=row(list,f);c.getChildAt(0).setOnClickListener(new View.OnClickListener(){public void onClick(View v){play(f,false);}});
-   TextView dots=label(c,"",0,GREY);dots.setTextSize(0);dots.setContentDescription("Menu");dots.setGravity(49);dots.setPadding(0,dp(13),0,0);icon(dots,"ellipsis_vertical",GREY,22);dots.setLayoutParams(new LinearLayout.LayoutParams(dp(44),dp(48)));
-   dots.setOnClickListener(new View.OnClickListener(){public void onClick(View v){
-    Ui.menu(Main.this,v,new String[]{"Play original","Rename","Convert to MP4","Export","Delete"},new String[]{"play","square_pen","film","upload","trash"},new Runnable[]{
-     new Runnable(){public void run(){play(f,true);}},new Runnable(){public void run(){rename(f);}},new Runnable(){public void run(){if(!busy){outFile=f;startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("video/mp4").putExtra(Intent.EXTRA_TITLE,f.getName().replace(".lvf",".mp4")),6);}}},
-     new Runnable(){public void run(){if(!busy)save(f,"application/octet-stream",f.getName());}},new Runnable(){public void run(){delete(f);}}});}});
-  }
-  if(n==0)label(card(list),"No videos yet. Tap ＋ Create.",14,GREY);
+  for(File f:videos()){n++;size+=f.length();try{frames+=meta(f).getJSONArray("frames").length();}catch(Exception e){}}
   sVid.setText(""+n);sPic.setText(""+frames);sSize.setText(String.format(Locale.US,"%.1f",size/1073741824.0));
+  fab.setVisibility(tab==0&&folder!=3?0:8);
+  if(folder<0){myTitle.setText("Library");String[] icons={"folder","film","music","square_pen"};LinearLayout r=null;
+   for(int i=0;i<4;i++){final int k=i;if(i%2==0){r=new LinearLayout(this);list.addView(r);}
+    LinearLayout c=col();c.setPadding(dp(16),dp(18),dp(16),dp(18));c.setBackground(bg(22,GLASS));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.setMargins(dp(4),dp(4),dp(4),dp(4));r.addView(c,lp);
+    ImageView im=new ImageView(this);im.setImageDrawable(Ui.icon(this,icons[i],BLUE,28));c.addView(im,new LinearLayout.LayoutParams(dp(30),dp(30)));
+    label(c,FOLDERS[i],16,INK).setTypeface(null,1);label(c,files(i).size()+(i==3?" projects":" files"),12,GREY);
+    c.setOnClickListener(new View.OnClickListener(){public void onClick(View v){folder=k;refresh();}});}
+   return;}
+  myTitle.setText("‹ "+FOLDERS[folder]);myTitle.setOnClickListener(new View.OnClickListener(){public void onClick(View v){if(folder>=0){closePlayer();folder=-1;refresh();}}});
+  for(final File f:files(folder)){
+   LinearLayout c;if(folder==0)c=row(list,f);else{c=card(list);c.setOrientation(0);c.setGravity(16);LinearLayout info=col();c.addView(info,new LinearLayout.LayoutParams(0,-2,1));label(info,f.getName(),15,INK);label(info,String.format(Locale.US,"%.1f MB",f.length()/1048576.0),12,GREY);}
+   c.getChildAt(0).setOnClickListener(new View.OnClickListener(){public void onClick(View v){if(folder==0)play(f,false);else watch(f);}});
+   TextView dots=label(c,"",0,GREY);dots.setTextSize(0);dots.setContentDescription("Menu");dots.setGravity(49);dots.setPadding(0,dp(13),0,0);icon(dots,"ellipsis_vertical",GREY,22);dots.setLayoutParams(new LinearLayout.LayoutParams(dp(44),dp(48)));
+   final Runnable ren=new Runnable(){public void run(){rename(f);}},del=new Runnable(){public void run(){delete(f);}},
+    exp=new Runnable(){public void run(){if(!busy)save(f,folder==1?"video/mp4":"application/octet-stream",f.getName());}};
+   dots.setOnClickListener(new View.OnClickListener(){public void onClick(View v){
+    if(folder!=0){Ui.menu(Main.this,v,new String[]{"Play","Rename","Export","Delete"},new String[]{"play","square_pen","upload","trash"},new Runnable[]{new Runnable(){public void run(){watch(f);}},ren,exp,del});return;}
+    Ui.menu(Main.this,v,new String[]{"Play original","Rename","Convert to MP4","Extract original images","Edit FPS","Export","Delete"},new String[]{"play","square_pen","film","download","settings","upload","trash"},new Runnable[]{
+     new Runnable(){public void run(){play(f,true);}},ren,new Runnable(){public void run(){toMp4(f);}},
+     new Runnable(){public void run(){if(!busy){outFile=f;startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE),4);}}},
+     new Runnable(){public void run(){if(!busy)editFps(f);}},exp,del});}});
+  }
+  if(files(folder).isEmpty())label(card(list),folder==3?"Projects arrive with the editor update.":folder==0?"No videos yet. Tap ＋ Create.":"Nothing here yet. Tap the import button.",14,GREY);
  }
- void toMp4(final File f,final Uri target){
+ void toMp4(final File f){
   work(new Job(){public void run()throws Exception{
    cancellable(0);boolean ok=false;try{
    JSONObject m=meta(f);JSONArray a=m.getJSONArray("frames");double rate=m.getDouble("fps");ZipFile z=new ZipFile(f);
@@ -373,8 +404,8 @@ public class Main extends Activity {
    }finally{over[0]=true;pool.shutdownNow();gpu.release();c.release();surface.release();mx.release();z.close();}
    if(bad>0)toast(bad+" unreadable frames were skipped");
    say("MP4 ready "+w+"x"+h+(w!=sw||h!=sh?" (scaled down: encoder limit)":""));
-   deliverTo(out,target);out.delete();ok=true;cancellable=false;toast("MP4 saved and verified ✅");
-   }finally{if(!ok){new File(getCacheDir(),"out.mp4").delete();remove(target);}}
+   File to=unique(media("mp4"),f.getName().replace(".lvf",".mp4"));if(!out.renameTo(to))throw new IOException("Could not save the video");ok=true;cancellable=false;toast("MP4 saved to My MP4 ✅");
+   }finally{if(!ok){new File(getCacheDir(),"out.mp4").delete();}}
   }});
  }
  static byte[] yuv(Bitmap b,int w,int h){
@@ -422,5 +453,5 @@ public class Main extends Activity {
   for(int k=0;k<3;k++){int pw=k==0?w:w/2,ph=k==0?h:h/2,row=p[k].getRowStride(),step=p[k].getPixelStride();java.nio.ByteBuffer out=p[k].getBuffer();
    for(int r=0;r<ph;r++,at+=pw){if(step==1){out.position(r*row);out.put(d,at,pw);}else for(int x=0;x<pw;x++)out.put(r*row+x*step,d[at+x]);}}
  }
- public void onBackPressed(){if(player.isFull)fullscreen(false);else if(playerBox.getVisibility()==0)closePlayer();else if(tab!=0)page(0);else super.onBackPressed();}
+ public void onBackPressed(){if(player.isFull)fullscreen(false);else if(playerBox.getVisibility()==0)closePlayer();else if(tab!=0)page(0);else if(folder>=0){folder=-1;refresh();}else super.onBackPressed();}
 }

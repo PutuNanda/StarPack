@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.putunanda.starpack" android:versionCode="22" android:versionName="1.0.5">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.putunanda.starpack" android:versionCode="23" android:versionName="1.1.0">
 <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="33"/>
 <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/><uses-permission android:name="android.permission.WAKE_LOCK"/><uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
-<uses-permission android:name="android.permission.INTERNET"/><uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
+<uses-permission android:name="android.permission.INTERNET"/><uses-permission android:name="android.permission.ACCESS_MEDIA_LOCATION"/><uses-permission android:name="android.permission.READ_MEDIA_IMAGES"/><uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/><uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
 <application android:label="StarPack" android:icon="@mipmap/ic_launcher" android:allowBackup="false" android:largeHeap="true" android:theme="@android:style/Theme.Material.Light.NoActionBar">
 <activity android:name="s.Main" android:launchMode="singleTop" android:exported="true" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden">
 <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
