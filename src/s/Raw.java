@@ -2,13 +2,17 @@ package s;
 import android.opengl.*; import java.io.*; import java.nio.*; import java.util.*; import java.util.concurrent.*; import java.util.zip.*;
 import javax.microedition.khronos.egl.EGLConfig; import javax.microedition.khronos.opengles.GL10;
 public class Raw implements GLSurfaceView.Renderer {
- static class F{ByteBuffer px;android.graphics.Bitmap bm;int w,h,orient=1;float black,white=65535;float[] wb={1,1,1},cm;int[] cfa={0,1,1,2};}
+ static class F{boolean rgb;ByteBuffer px;android.graphics.Bitmap bm;int w,h,orient=1;float black,white=65535;float[] wb={1,1,1},cm;int[] cfa={0,1,1,2};}
  final Player p;final Queue<android.graphics.Bitmap> pool=new ConcurrentLinkedQueue<android.graphics.Bitmap>();
  final ThreadLocal<F> scratch=new ThreadLocal<F>();final ThreadLocal<byte[]> raw=new ThreadLocal<byte[]>();ByteBuffer stage;
- final java.util.concurrent.atomic.AtomicReference<F> next=new java.util.concurrent.atomic.AtomicReference<F>();F cur;int prog,tex,vw,vh,tw,th;
+ final java.util.concurrent.atomic.AtomicReference<F> next=new java.util.concurrent.atomic.AtomicReference<F>();F cur;int prog,tex,prog2,tex2,vw,vh,tw,th;
  Raw(Player player){p=player;}
  void push(F x){F old=next.getAndSet(x);if(old!=null&&old.bm!=null)pool.add(old.bm);}
  F load(ZipFile z,String name)throws Exception{
+  if(name.toLowerCase(Locale.US).endsWith(".dng"))try{return dng(z,name);}catch(IOException e){/* DNG lain: pakai decoder Android */}
+  F x=new F();x.rgb=true;x.bm=p.m.frame(z,name,8192,"orig"+Thread.currentThread().getId());x.w=x.bm.getWidth();x.h=x.bm.getHeight();return x;
+ }
+ F dng(ZipFile z,String name)throws Exception{
   ZipEntry e=z.getEntry(name);int len=(int)e.getSize();byte[] data=raw.get();if(data==null||data.length<len){data=new byte[len];raw.set(data);}
   DataInputStream in=new DataInputStream(z.getInputStream(e));in.readFully(data,0,len);in.close();
   F s=scratch.get();if(s==null){s=new F();scratch.set(s);}
@@ -67,12 +71,21 @@ public class Raw implements GLSurfaceView.Renderer {
   int[] t=new int[1];GLES30.glGenTextures(1,t,0);tex=t[0];GLES30.glBindTexture(GLES30.GL_TEXTURE_2D,tex);
   GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_MIN_FILTER,GLES30.GL_NEAREST);GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,GLES30.GL_TEXTURE_MAG_FILTER,GLES30.GL_NEAREST);
   tw=th=0;cur=null;
+  prog2=GLES30.glCreateProgram();
+  GLES30.glAttachShader(prog2,shader(GLES30.GL_VERTEX_SHADER,"#version 300 es\nout vec2 uv;void main(){vec2 p=vec2(gl_VertexID&1,gl_VertexID>>1);gl_Position=vec4(p*2.-1.,0,1);uv=vec2(p.x,1.-p.y);}"));
+  GLES30.glAttachShader(prog2,shader(GLES30.GL_FRAGMENT_SHADER,"#version 300 es\nprecision mediump float;uniform sampler2D s;in vec2 uv;out vec4 col;void main(){col=texture(s,uv);}"));
+  GLES30.glLinkProgram(prog2);GLES30.glGenTextures(1,t,0);tex2=t[0];GLES30.glBindTexture(GLES30.GL_TEXTURE_2D,tex2);
+  for(int k:new int[]{GLES30.GL_TEXTURE_MIN_FILTER,GLES30.GL_TEXTURE_MAG_FILTER})GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,k,GLES30.GL_LINEAR);
+  for(int k:new int[]{GLES30.GL_TEXTURE_WRAP_S,GLES30.GL_TEXTURE_WRAP_T})GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D,k,GLES30.GL_CLAMP_TO_EDGE);
  }
  public void onSurfaceChanged(GL10 g,int w,int h){vw=w;vh=h;}
  public void onDrawFrame(GL10 g){
   GLES30.glViewport(0,0,vw,vh);GLES30.glClearColor(0,0,0,1);GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT);
   F x=next.getAndSet(null);
-  if(x!=null){
+  if(x!=null&&x.rgb){
+   GLES30.glBindTexture(GLES30.GL_TEXTURE_2D,tex2);GLES30.glPixelStorei(GLES30.GL_UNPACK_ALIGNMENT,4);GLUtils.texImage2D(GLES30.GL_TEXTURE_2D,0,x.bm,0);x.bm.recycle();x.bm=null;cur=x;
+  }else if(x!=null){
+   GLES30.glBindTexture(GLES30.GL_TEXTURE_2D,tex);
    if(stage==null||stage.capacity()<x.w*x.h*2)stage=ByteBuffer.allocateDirect(x.w*x.h*2).order(ByteOrder.nativeOrder());
    stage.clear();x.bm.copyPixelsToBuffer(stage);stage.flip();GLES30.glPixelStorei(GLES30.GL_UNPACK_ALIGNMENT,2);
    if(x.w!=tw||x.h!=th){tw=x.w;th=x.h;GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D,0,GLES30.GL_R16UI,tw,th,0,GLES30.GL_RED_INTEGER,GLES30.GL_UNSIGNED_SHORT,null);}
@@ -81,7 +94,9 @@ public class Raw implements GLSurfaceView.Renderer {
   }
   if(cur!=null){
    boolean turn=cur.orient==6||cur.orient==8;float iw=turn?cur.h:cur.w,ih=turn?cur.w:cur.h,k=Math.min(vw/iw,vh/ih);
-   GLES30.glViewport((int)(vw-iw*k)/2,(int)(vh-ih*k)/2,(int)(iw*k),(int)(ih*k));GLES30.glUseProgram(prog);
+   GLES30.glViewport((int)(vw-iw*k)/2,(int)(vh-ih*k)/2,(int)(iw*k),(int)(ih*k));
+   if(cur.rgb){GLES30.glUseProgram(prog2);GLES30.glBindTexture(GLES30.GL_TEXTURE_2D,tex2);GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP,0,4);return;}
+   GLES30.glBindTexture(GLES30.GL_TEXTURE_2D,tex);GLES30.glUseProgram(prog);
    GLES30.glUniform1i(loc("o"),cur.orient);GLES30.glUniform4i(loc("cfa"),cur.cfa[0],cur.cfa[1],cur.cfa[2],cur.cfa[3]);
    GLES30.glUniform1f(loc("bl"),cur.black);GLES30.glUniform1f(loc("wl"),cur.white);GLES30.glUniform3fv(loc("wb"),1,cur.wb,0);GLES30.glUniformMatrix3fv(loc("cm"),1,false,cur.cm,0);
    GLES30.glDrawArrays(GLES30.GL_TRIANGLE_STRIP,0,4);

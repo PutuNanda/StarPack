@@ -44,6 +44,7 @@ public class Player extends FrameLayout {
    final ZipFile z=new ZipFile(file);final String head=frames.getJSONObject(0).getString("file");
    if(cap==0){ActivityManager.MemoryInfo mi=new ActivityManager.MemoryInfo();((ActivityManager)m.getSystemService(Context.ACTIVITY_SERVICE)).getMemoryInfo(mi);
     long each=raw?z.getEntry(head).getSize():1280L*960*4;
+    if(raw&&!head.toLowerCase(Locale.US).endsWith(".dng")){BitmapFactory.Options o=new BitmapFactory.Options();o.inJustDecodeBounds=true;InputStream in=z.getInputStream(z.getEntry(head));BitmapFactory.decodeStream(in,null,o);in.close();each=Math.max(1,o.outWidth*(long)o.outHeight*4);}
     long max=raw?(mi.availMem-mi.threshold-700000000L)/each:Math.min((long)Math.ceil(fps*4),mi.availMem/3/each);
     cap=(int)Math.max(3,Math.min(frames.length(),max));}
    need=Math.min(raw&&!first?30:cap,frames.length()-from);
@@ -70,7 +71,7 @@ public class Player extends FrameLayout {
     if(raw){renderer.push((Raw.F)x);gl.requestRender();}else img.setImageBitmap((Bitmap)x);
    }catch(Exception e){m.say("Failed: "+e.getCause());return;}
    if(shownFirst)pos++;shownFirst=true;if(!dragging){seek.setProgress(pos);label(pos);}
-   m.say("Frame "+(pos+1)+"/"+frames.length()+(raw?"  RAW":""));
+   m.say("Frame "+(pos+1)+"/"+frames.length()+(raw?"  ORIGINAL":""));
    if(pos>=frames.length()-1){playing=false;icon();show();}
   }
   long now=SystemClock.uptimeMillis();next=Math.max(now,(next==0?now:next)+Math.round(1000/fps));
