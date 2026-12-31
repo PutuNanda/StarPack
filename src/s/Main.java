@@ -320,8 +320,8 @@ public class Main extends Activity {
  void toMp4(final File f){
   work(new Job(){public void run()throws Exception{
    JSONObject m=meta(f);JSONArray a=m.getJSONArray("frames");double rate=m.getDouble("fps");ZipFile z=new ZipFile(f);
-   Bitmap first=frame(z,a.getJSONObject(0).getString("file"),0,"conv");int sw=first.getWidth()&~1,sh=first.getHeight()&~1,w=0,h=0;String mime=null,codec=null;
-   for(double s=1;codec==null&&s>0.1;s*=0.98){w=(int)(sw*s)&~1;h=(int)(sh*s)&~1;
+   int[] big=largest(z,a);int sw=(Math.min(big[0],8192)+15)&~15,sh=(Math.min(big[1],8192)+15)&~15,w=0,h=0;String mime=null,codec=null;
+   for(double s=1;codec==null&&s>0.1;s*=0.98){w=(int)(sw*s)&~15;h=(int)(sh*s)&~15;
     for(String t:new String[]{"video/hevc","video/avc"})for(MediaCodecInfo i:new MediaCodecList(MediaCodecList.REGULAR_CODECS).getCodecInfos()){
      if(codec!=null||!i.isEncoder())continue;
      try{if(i.getCapabilitiesForType(t).getVideoCapabilities().isSizeSupported(w,h)){codec=i.getName();mime=t;}}catch(IllegalArgumentException e){}}}
@@ -333,10 +333,10 @@ public class Main extends Activity {
    File out=new File(getCacheDir(),"out.mp4");MediaCodec c=MediaCodec.createByCodecName(codec);c.configure(fm,null,null,1);c.start();
    MediaMuxer mx=new MediaMuxer(out.getPath(),0);MediaCodec.BufferInfo info=new MediaCodec.BufferInfo();int track=-1,n=a.length(),i=0,next=0;boolean sent=false;
    ActivityManager.MemoryInfo mi=new ActivityManager.MemoryInfo();((ActivityManager)getSystemService(ACTIVITY_SERVICE)).getMemoryInfo(mi);
-   int workers=(int)Math.max(1,Math.min(Runtime.getRuntime().availableProcessors()-2,(mi.availMem-mi.threshold)*6/10/Math.max(200000000L,first.getByteCount()*6L)));
-   first.recycle();final ZipFile zf=z;final int fw=w,fh=h;
+   int workers=(int)Math.max(1,Math.min(Runtime.getRuntime().availableProcessors()-2,(mi.availMem-mi.threshold)*6/10/Math.max(200000000L,sw*(long)sh*24L)));
+   final ZipFile zf=z;final int fw=w,fh=h;
    ExecutorService pool=Executors.newFixedThreadPool(workers);ArrayDeque<Future<byte[]>> jobs=new ArrayDeque<Future<byte[]>>();
-   byte[] last=null;int bad=0;long moved=SystemClock.uptimeMillis();
+   byte[] last=null;int bad=0,segment=0;long moved=SystemClock.uptimeMillis();
    try{while(true){
     if(SystemClock.uptimeMillis()-moved>60000)throw new IOException("The video encoder stopped responding at frame "+(i+1)+" of "+n);
     while(next<n&&jobs.size()<workers+1){final String name=a.getJSONObject(next++).getString("file");
@@ -345,16 +345,19 @@ public class Main extends Activity {
       if(b.getWidth()!=fw||b.getHeight()!=fh){Bitmap r=Bitmap.createBitmap(fw,fh,Bitmap.Config.ARGB_8888);float k=Math.min(fw/(float)b.getWidth(),fh/(float)b.getHeight()),ow=b.getWidth()*k,oh=b.getHeight()*k;new Canvas(r).drawBitmap(b,null,new RectF((fw-ow)/2,(fh-oh)/2,(fw+ow)/2,(fh+oh)/2),new Paint(2));b.recycle();b=r;}
       byte[] d=yuv(b,fw,fh);b.recycle();return d;}}));}
     if(!sent){int ix=c.dequeueInputBuffer(10000);if(ix>=0){
-     if(i<n){byte[] d;try{d=jobs.poll().get(60,TimeUnit.SECONDS);}catch(TimeoutException x){throw new IOException("Stuck reading frame "+(i+1)+" of "+n);}catch(ExecutionException x){bad++;d=last;if(d==null){d=new byte[w*h*3/2];Arrays.fill(d,w*h,d.length,(byte)128);}}last=d;moved=SystemClock.uptimeMillis();int cap=c.getInputBuffer(ix).capacity();fill(c.getInputImage(ix),d,w,h);
+     if(i<n&&i-segment<500){byte[] d;try{d=jobs.poll().get(60,TimeUnit.SECONDS);}catch(TimeoutException x){throw new IOException("Stuck reading frame "+(i+1)+" of "+n);}catch(ExecutionException x){bad++;d=last;if(d==null){d=new byte[w*h*3/2];Arrays.fill(d,w*h,d.length,(byte)128);}}last=d;moved=SystemClock.uptimeMillis();int cap=c.getInputBuffer(ix).capacity();fill(c.getInputImage(ix),d,w,h);
       c.queueInputBuffer(ix,0,Math.min(cap,d.length),(long)(i*1000000/rate),0);i++;say("Convert "+i+"/"+n+" ("+w+"x"+h+", "+workers+" worker)");}
      else{c.queueInputBuffer(ix,0,0,(long)(n*1000000/rate),MediaCodec.BUFFER_FLAG_END_OF_STREAM);sent=true;}}}
     boolean end=false;int o=c.dequeueOutputBuffer(info,10000);
     while(o!=MediaCodec.INFO_TRY_AGAIN_LATER&&!end){moved=SystemClock.uptimeMillis();
-     if(o==MediaCodec.INFO_OUTPUT_FORMAT_CHANGED){track=mx.addTrack(c.getOutputFormat());mx.start();}
+     if(o==MediaCodec.INFO_OUTPUT_FORMAT_CHANGED){if(track<0){track=mx.addTrack(c.getOutputFormat());mx.start();}}
      else if(o>=0){if(info.size>0&&(info.flags&MediaCodec.BUFFER_FLAG_CODEC_CONFIG)==0)mx.writeSampleData(track,c.getOutputBuffer(o),info);
       c.releaseOutputBuffer(o,false);end=(info.flags&MediaCodec.BUFFER_FLAG_END_OF_STREAM)!=0;}
      if(!end)o=c.dequeueOutputBuffer(info,0);}
-    if(end){if(bad>0)toast(bad+" unreadable frames were skipped");break;}
+    if(end){
+     // encoder diganti tiap 500 frame: sebagian encoder HP berhenti merespons setelah ribuan frame
+     if(i<n){c.stop();c.release();c=MediaCodec.createByCodecName(codec);c.configure(fm,null,null,1);c.start();segment=i;sent=false;moved=SystemClock.uptimeMillis();}
+     else{if(bad>0)toast(bad+" unreadable frames were skipped");break;}}
    }}catch(Exception e){c.release();throw e;}finally{pool.shutdownNow();pool.awaitTermination(1,TimeUnit.MINUTES);}
    c.stop();c.release();mx.stop();mx.release();z.close();
    say("MP4 ready "+w+"x"+h+(w!=sw||h!=sh?" (scaled down: encoder limit)":""));
@@ -367,6 +370,30 @@ public class Main extends Activity {
    for(int x=0;x<w;x++){int p=a[x],R=p>>16&255,G=p>>8&255,B=p&255;d[r*w+x]=(byte)(((47*R+157*G+16*B+128)>>8)+16);
     if((r&1)==0&&(x&1)==0){d[u++]=(byte)(((-26*R-87*G+112*B+128)>>8)+128);d[v++]=(byte)(((112*R-102*G-10*B+128)>>8)+128);}}}
   return d;
+ }
+ // rotasi EXIF dibaca dari awal file (JPEG atau TIFF/DNG), tanpa mengekstrak seluruh foto
+ static int orientation(byte[] d,int n){
+  try{int t=-1;if(d[0]=='I'||d[0]=='M')t=0;else for(int i=0;i<n-10;i++)if(d[i]=='E'&&d[i+1]=='x'&&d[i+2]=='i'&&d[i+3]=='f'&&d[i+4]==0){t=i+6;break;}
+   if(t<0)return 1;java.nio.ByteBuffer b=java.nio.ByteBuffer.wrap(d,t,n-t).slice().order(d[t]=='I'?java.nio.ByteOrder.LITTLE_ENDIAN:java.nio.ByteOrder.BIG_ENDIAN);
+   int at=b.getInt(4),c=b.getShort(at)&65535;for(int i=0;i<c;i++)if((b.getShort(at+2+i*12)&65535)==274)return b.getShort(at+10+i*12);
+  }catch(RuntimeException e){}
+  return 1;
+ }
+ // lebar terbesar dan tinggi terbesar dari semua frame
+ int[] largest(ZipFile z,JSONArray a)throws Exception{
+  int mw=0,mh=0;byte[] head=new byte[131072];Map<Long,int[]> dng=new HashMap<Long,int[]>();
+  for(int i=0;i<a.length();i++){if(i%50==0||i==a.length()-1)say("Measuring "+(i+1)+"/"+a.length());
+   String name=a.getJSONObject(i).getString("file"),low=name.toLowerCase(Locale.US);ZipEntry e=z.getEntry(name);int[] size=low.endsWith(".dng")?dng.get(e.getSize()):null;
+   if(size==null){BitmapFactory.Options o=new BitmapFactory.Options();o.inJustDecodeBounds=true;
+    if(low.endsWith(".dng")){File t=new File(getCacheDir(),"measure");copy(z.getInputStream(e),new FileOutputStream(t));BitmapFactory.decodeFile(t.getPath(),o);t.delete();}
+    else{InputStream in=z.getInputStream(e);BitmapFactory.decodeStream(in,null,o);in.close();}
+    if(o.outWidth<=0)continue;
+    InputStream in=z.getInputStream(e);int n=0,r;while(n<head.length&&(r=in.read(head,n,head.length-n))>0)n+=r;in.close();
+    int or=low.matches(".*[.](heic|heif|avif)")?1:orientation(head,n);
+    size=or==6||or==8?new int[]{o.outHeight,o.outWidth}:new int[]{o.outWidth,o.outHeight};if(low.endsWith(".dng"))dng.put(e.getSize(),size);}
+   mw=Math.max(mw,size[0]);mh=Math.max(mh,size[1]);}
+  if(mw==0)throw new IOException("No readable photos");
+  return new int[]{mw,mh};
  }
  static void fill(Image im,byte[] d,int w,int h){
   Image.Plane[] p=im.getPlanes();int at=0;
