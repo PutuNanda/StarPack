@@ -327,53 +327,39 @@ public class Main extends Activity {
      try{if(i.getCapabilitiesForType(t).getVideoCapabilities().isSizeSupported(w,h)){codec=i.getName();mime=t;}}catch(IllegalArgumentException e){}}}
    if(codec==null)throw new IOException("No suitable encoder");
    MediaFormat fm=MediaFormat.createVideoFormat(mime,w,h);
-   fm.setInteger(MediaFormat.KEY_COLOR_FORMAT,MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible);
+   fm.setInteger(MediaFormat.KEY_COLOR_FORMAT,MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
    int max=120000000;for(MediaCodecInfo ci:new MediaCodecList(MediaCodecList.REGULAR_CODECS).getCodecInfos())if(ci.getName().equals(codec))max=Math.min(ci.getCapabilitiesForType(mime).getVideoCapabilities().getBitrateRange().getUpper(),(int)Math.min(120000000L,(long)(w*(long)h*rate*0.3)));
    fm.setInteger(MediaFormat.KEY_BIT_RATE,max);fm.setFloat(MediaFormat.KEY_FRAME_RATE,(float)rate);fm.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL,1);
-   File out=new File(getCacheDir(),"out.mp4");MediaCodec c=MediaCodec.createByCodecName(codec);c.configure(fm,null,null,1);c.start();
-   MediaMuxer mx=new MediaMuxer(out.getPath(),0);MediaCodec.BufferInfo info=new MediaCodec.BufferInfo();int track=-1,n=a.length(),i=0,next=0;boolean sent=false;
+   File out=new File(getCacheDir(),"out.mp4");MediaCodec c=MediaCodec.createByCodecName(codec);c.configure(fm,null,null,1);
+   android.view.Surface surface=c.createInputSurface();c.start();Gpu gpu=new Gpu(surface,w,h);
+   MediaMuxer mx=new MediaMuxer(out.getPath(),0);final MediaCodec.BufferInfo info=new MediaCodec.BufferInfo();int[] track={-1};int n=a.length();
    ActivityManager.MemoryInfo mi=new ActivityManager.MemoryInfo();((ActivityManager)getSystemService(ACTIVITY_SERVICE)).getMemoryInfo(mi);
-   // semua core dipakai, kecuali RAM tidak cukup (sekitar 250 MB per worker)
-   int workers=(int)Math.max(1,Math.min(Runtime.getRuntime().availableProcessors(),(mi.availMem-mi.threshold)*8/10/250000000L));
-   final ZipFile zf=z;final int fw=w,fh=h;
-   // satu antrean bersama: core yang selesai langsung mengambil frame berikutnya
-   ExecutorService pool=Executors.newFixedThreadPool(workers);ArrayDeque<Future<byte[]>> jobs=new ArrayDeque<Future<byte[]>>();
-   byte[] last=null;int bad=0,segment=0,written=0,retries=0,stuckAt=-1;Set<Integer> skip=new HashSet<Integer>();long moved=SystemClock.uptimeMillis();
-   try{while(true){
-    if(SystemClock.uptimeMillis()-moved>20000){
-     // encoder macet: buat baru, ulangi dari frame terakhir yang tersimpan, lewati pelakunya
-     String bn=a.getJSONObject(Math.min(written,n-1)).getString("file");bn=bn.substring(bn.lastIndexOf('/')+1);
-     retries=written>stuckAt+40?1:retries+1;if(written>stuckAt+40)stuckAt=written;
-     if(retries>4)throw new IOException("Encoder stuck near frame "+(written+1)+" of "+n+" ("+bn+")");
-     if(retries>1)for(int k=written;k<Math.min(n,stuckAt+(8<<(retries-2)));k++)skip.add(k);
-     try{c.release();}catch(Exception x){}
-     c=MediaCodec.createByCodecName(codec);c.configure(fm,null,null,1);c.start();
-     for(Future<byte[]> f2:jobs)f2.cancel(true);jobs.clear();i=next=segment=written;sent=false;moved=SystemClock.uptimeMillis();
-     toast("Encoder stalled at "+bn+", still continuing");}
-    while(next<n&&jobs.size()<workers*2){final String name=a.getJSONObject(next++).getString("file");
-     jobs.add(pool.submit(new Callable<byte[]>(){public byte[] call()throws Exception{
-      for(int tries=0;;tries++)try{
-       Bitmap b=frame(zf,name,0,"conv"+Thread.currentThread().getId());
-       if(b.getWidth()!=fw||b.getHeight()!=fh){Bitmap r=Bitmap.createBitmap(fw,fh,Bitmap.Config.ARGB_8888);float k=Math.min(fw/(float)b.getWidth(),fh/(float)b.getHeight()),ow=b.getWidth()*k,oh=b.getHeight()*k;new Canvas(r).drawBitmap(b,null,new RectF((fw-ow)/2,(fh-oh)/2,(fw+ow)/2,(fh+oh)/2),new Paint(2));b.recycle();b=r;}
-       byte[] d=yuv(b,fw,fh);b.recycle();return d;
-      }catch(OutOfMemoryError e){if(tries>=5)throw e;Thread.sleep(400*(tries+1));}}}));}
-    if(!sent){int ix=c.dequeueInputBuffer(10000);if(ix>=0){
-     if(i<n&&i-segment<500){byte[] d;try{d=jobs.poll().get(90,TimeUnit.SECONDS);}catch(TimeoutException x){throw new IOException("Stuck reading "+a.getJSONObject(i).getString("file"));}catch(ExecutionException x){bad++;d=last;}
-      if(skip.contains(i))d=last;if(d==null){d=new byte[w*h*3/2];Arrays.fill(d,w*h,d.length,(byte)128);}last=d;
-      int cap=c.getInputBuffer(ix).capacity();fill(c.getInputImage(ix),d,w,h);
-      c.queueInputBuffer(ix,0,Math.min(cap,d.length),(long)(i*1000000/rate),0);i++;moved=SystemClock.uptimeMillis();say("Convert "+i+"/"+n+" ("+w+"x"+h+", "+workers+" workers)");}
-     else{c.queueInputBuffer(ix,0,0,(long)(i*1000000/rate),MediaCodec.BUFFER_FLAG_END_OF_STREAM);sent=true;}}}
-    boolean end=false;int o=c.dequeueOutputBuffer(info,10000);
-    while(o!=MediaCodec.INFO_TRY_AGAIN_LATER&&!end){
-     if(o==MediaCodec.INFO_OUTPUT_FORMAT_CHANGED){if(track<0){track=mx.addTrack(c.getOutputFormat());mx.start();}}
-     else if(o>=0){if(info.size>0&&(info.flags&MediaCodec.BUFFER_FLAG_CODEC_CONFIG)==0){mx.writeSampleData(track,c.getOutputBuffer(o),info);written++;moved=SystemClock.uptimeMillis();}
-      c.releaseOutputBuffer(o,false);end=(info.flags&MediaCodec.BUFFER_FLAG_END_OF_STREAM)!=0;}
-     if(!end)o=c.dequeueOutputBuffer(info,0);}
-    if(end){
-     if(i<n){c.stop();c.release();c=MediaCodec.createByCodecName(codec);c.configure(fm,null,null,1);c.start();segment=i;sent=false;moved=SystemClock.uptimeMillis();}
-     else{if(bad+skip.size()>0)toast((bad+skip.size())+" problem frames were skipped");break;}}
-   }}catch(Exception e){c.release();throw e;}finally{pool.shutdownNow();pool.awaitTermination(1,TimeUnit.MINUTES);}
-   c.stop();c.release();mx.stop();mx.release();z.close();
+   final int workers=(int)Math.max(1,Math.min(Runtime.getRuntime().availableProcessors(),(mi.availMem-mi.threshold)*6/10/200000000L));
+   final ZipFile zf=z;
+   ExecutorService pool=Executors.newFixedThreadPool(workers);ArrayDeque<Future<Bitmap>> jobs=new ArrayDeque<Future<Bitmap>>();
+   // pengawas: kalau 30 detik tidak ada kemajuan, tampilkan di tahap mana macetnya
+   final String[] stage={"starting",""};final long[] moved={SystemClock.uptimeMillis()};final boolean[] over={false};
+   Thread watch=new Thread(){public void run(){while(!over[0]){SystemClock.sleep(5000);if(!over[0]&&SystemClock.uptimeMillis()-moved[0]>30000)say("Stuck while "+stage[0]+" "+stage[1]);}}};watch.start();
+   int next=0,bad=0;
+   try{
+    for(int i=0;i<n;i++){
+     while(next<n&&jobs.size()<workers+1){final String name=a.getJSONObject(next++).getString("file");
+      jobs.add(pool.submit(new Callable<Bitmap>(){public Bitmap call()throws Exception{
+       for(int tries=0;;tries++)try{return frame(zf,name,8192,"conv"+Thread.currentThread().getId());}
+       catch(OutOfMemoryError e){if(tries>=5)throw e;Thread.sleep(400*(tries+1));}}}));}
+     String nm=a.getJSONObject(i).getString("file");stage[1]="(frame "+(i+1)+", "+nm.substring(nm.lastIndexOf('/')+1)+")";
+     stage[0]="reading the photo";Bitmap bm=null;try{bm=jobs.poll().get(90,TimeUnit.SECONDS);}catch(ExecutionException x){bad++;}
+     stage[0]="drawing on the GPU";if(bm!=null){gpu.upload(bm);bm.recycle();}
+     stage[0]="saving encoder output";drain(c,mx,info,track,0);
+     stage[0]="waiting for the encoder";gpu.draw();gpu.submit((long)(i*1000000000.0/rate));
+     moved[0]=SystemClock.uptimeMillis();say("Convert "+(i+1)+"/"+n+" ("+w+"x"+h+", "+workers+" workers, GPU)");
+    }
+    stage[0]="finishing the video";c.signalEndOfInputStream();
+    long limit=SystemClock.uptimeMillis()+60000;
+    while(!drain(c,mx,info,track,10000))if(SystemClock.uptimeMillis()>limit)throw new IOException("The encoder did not finish");
+    mx.stop();
+   }finally{over[0]=true;pool.shutdownNow();gpu.release();c.release();surface.release();mx.release();z.close();}
+   if(bad>0)toast(bad+" unreadable frames were skipped");
    say("MP4 ready "+w+"x"+h+(w!=sw||h!=sh?" (scaled down: encoder limit)":""));
    pending=out;pendingName=f.getName().replace(".lvf",".mp4");say("MP4 ready, open StarPack to save it");
   }});
@@ -408,6 +394,15 @@ public class Main extends Activity {
    mw=Math.max(mw,size[0]);mh=Math.max(mh,size[1]);}
   if(mw==0)throw new IOException("No readable photos");
   return new int[]{mw,mh};
+ }
+ // kosongkan semua output encoder yang sudah siap; true kalau video sudah selesai
+ static boolean drain(MediaCodec c,MediaMuxer mx,MediaCodec.BufferInfo info,int[] track,long wait){
+  while(true){int o=c.dequeueOutputBuffer(info,wait);
+   if(o==MediaCodec.INFO_TRY_AGAIN_LATER)return false;
+   if(o==MediaCodec.INFO_OUTPUT_FORMAT_CHANGED){track[0]=mx.addTrack(c.getOutputFormat());mx.start();}
+   else if(o>=0){if(info.size>0&&(info.flags&MediaCodec.BUFFER_FLAG_CODEC_CONFIG)==0)mx.writeSampleData(track[0],c.getOutputBuffer(o),info);
+    c.releaseOutputBuffer(o,false);if((info.flags&MediaCodec.BUFFER_FLAG_END_OF_STREAM)!=0)return true;}
+  }
  }
  static void fill(Image im,byte[] d,int w,int h){
   Image.Plane[] p=im.getPlanes();int at=0;
