@@ -4,7 +4,7 @@
 
 An Android app that packs hundreds of timelapse photos into a single **.lvf** (Lossless Video Format) file without altering the photos.
 
-**Download:** [apps/StarPack-1.0.4.apk](apps/StarPack-1.0.4.apk) (Android 8.0+)
+**Download:** [apps/StarPack-1.0.5.apk](apps/StarPack-1.0.5.apk) (Android 8.0+)
 
 ## Features
 - Create from JPG, PNG, DNG, HEIC, WebP, BMP or AVIF photos (decoding depends on your Android version), with custom FPS and sorting by name or date

@@ -8,7 +8,7 @@ public class Main extends Activity {
  LinearLayout chooseBox,options;Button doneBtn,createBtn,navCreate;TextView picked;Spin spin;TextView bin;
  static volatile boolean busy,visible;static Main current;static File pending;static String pendingName;
  LinearLayout root,list; TextView status; EditText fps; Spinner sort; ImageView view;
- File lib,outFile; volatile boolean playing; Thread producer; Handler ui=new Handler(Looper.getMainLooper());
+ File lib;static File outFile;static volatile int jobTab; volatile boolean playing; Thread producer; Handler ui=new Handler(Looper.getMainLooper());
  ProgressBar bar;LinearLayout home,make,edit,set,header,nav,hero,stats,playerBox,editList;TextView sVid,sSize,sPic,myTitle,fab;ScrollView sv;FrameLayout screen;Player player;
  static final int INK=0xff171a3a,GREY=0xff767a99,BLUE=0xff6366f1,GLASS=0xc8ffffff;int tab;
  int dp(float v){return (int)(v*getResources().getDisplayMetrics().density+.5f);}
@@ -26,7 +26,7 @@ public class Main extends Activity {
   btn(nav,text,new Runnable(){public void run(){page(page);}});Button b=(Button)nav.getChildAt(nav.getChildCount()-1);
   boolean main=page==1;b.setTextColor(main?-1:BLUE);b.setBackground(bg(16,main?BLUE:0xffeceeff));b.setTextSize(11);b.getLayoutParams().height=dp(56);b.setPadding(0,dp(7),0,0);b.setGravity(49);icon(b,name,main?-1:BLUE,22);
  }
- void page(int t){closePlayer();tab=t;bin.setVisibility(t==1?0:8);LinearLayout[] a={home,make,edit,set};for(int i=0;i<4;i++)a[i].setVisibility(i==t?0:8);fab.setVisibility(t==0?0:8);sv.scrollTo(0,0);if(t==2)editPage();}
+ void page(int t){closePlayer();tab=t;LinearLayout[] a={home,make,edit,set};for(int i=0;i<4;i++)a[i].setVisibility(i==t?0:8);fab.setVisibility(t==0?0:8);sv.scrollTo(0,0);if(t==2)editPage();busyUi();}
  protected void onCreate(Bundle b){
   super.onCreate(b); lib=new File(getFilesDir(),"lvf"); lib.mkdirs(); current=this; if(!busy&&pending==null){wipe(getCacheDir()); for(File x:lib.listFiles())if(x.getName().endsWith(".part"))x.delete();}
   if(Build.VERSION.SDK_INT>=33)requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},9);
@@ -37,7 +37,7 @@ public class Main extends Activity {
   root=col();root.setPadding(dp(18),dp(16),dp(18),dp(90));sv.addView(root);
   header=new LinearLayout(this);header.setGravity(80);root.addView(header);label(header,"StarPack",30,INK);
   TextView sub=label(header,"  Timelapse Studio",12,GREY);sub.setPadding(0,0,0,dp(5));sub.setLayoutParams(new LinearLayout.LayoutParams(0,-2,1));
-  bin=label(header,"",0,INK);bin.setTextSize(0);bin.setContentDescription("Clear or cancel");bin.setPadding(dp(10),dp(6),dp(6),dp(6));icon(bin,"trash",INK,26);
+  bin=label(header,"",0,INK);bin.setTextSize(0);bin.setContentDescription("Clear or cancel");bin.setPadding(dp(10),dp(6),dp(6),dp(6));icon(bin,"trash",0xffe5484d,26);
   bin.setOnClickListener(new View.OnClickListener(){public void onClick(View v){trash();}});
   TextView gear=label(header,"",0,INK);gear.setTextSize(0);gear.setContentDescription("Settings");gear.setPadding(dp(10),dp(6),dp(4),dp(6));icon(gear,"settings",INK,26);gear.setOnClickListener(new View.OnClickListener(){public void onClick(View v){page(3);}});
   hero=card(root,0xff5b7cfa,0xff8b5cf6);status=label(hero,"",16,-1);
@@ -77,6 +77,8 @@ public class Main extends Activity {
   else if(status!=0)toast("Update not installed: "+i.getStringExtra("android.content.pm.extra.STATUS_MESSAGE"));
  }
  void busyUi(){
+  // tong sampah hanya muncul kalau ada yang bisa dibuang atau dibatalkan (jobTab 3 = impor)
+  boolean show=busy?cancellable&&(jobTab==3?tab==0||tab==2:tab==jobTab):tab==1&&!pics.isEmpty();bin.setVisibility(show?0:8);
   chooseBox.setVisibility(done?8:0);doneBtn.setVisibility(!done&&!pics.isEmpty()?0:8);options.setVisibility(done?0:8);
   picked.setText(pics.isEmpty()?"No photos selected":pics.size()+" photos selected");fps.setEnabled(!busy);sort.setEnabled(!busy);fps.setAlpha(busy?.4f:1);sort.setAlpha(busy?.4f:1);if(busy)fps.clearFocus();doneBtn.setEnabled(!busy);doneBtn.setAlpha(busy?.4f:1);for(int i=0;i<chooseBox.getChildCount();i++){chooseBox.getChildAt(i).setEnabled(!busy);chooseBox.getChildAt(i).setAlpha(busy?.4f:1);}createBtn.setEnabled(!busy);createBtn.setAlpha(busy?.4f:1);
   if(creating){if(spin==null){spin=new Spin(-1,dp(2.5f));spin.setBounds(0,0,dp(22),dp(22));navCreate.setCompoundDrawables(null,spin,null,null);}navCreate.setText(percent+"%");}
@@ -87,7 +89,7 @@ public class Main extends Activity {
  void trash(){
   if(!busy){reset();hero.setVisibility(8);toast("Selection cleared");return;}
   if(!cancellable){toast("This task cannot be cancelled here");return;}
-  Ui.modal(this,Ui.WARN,"Cancel task?","The selection is cleared. Your original photos are not deleted.",null,"Cancel task",new Runnable(){public void run(){if(busy&&cancellable)cancel=true;}});
+  Ui.modal(this,Ui.WARN,"Cancel task?","The unfinished output is removed. Your original files are not deleted.",null,"Cancel task",new Runnable(){public void run(){if(busy&&cancellable)cancel=true;}});
  }
  static String keyOf(ContentResolver r,Uri u){
   try{ParcelFileDescriptor f=r.openFileDescriptor(u,"r");try{String p=android.system.Os.readlink("/proc/self/fd/"+f.getFd());if(p.startsWith("/storage"))return p.replace("/mnt/user/0","");return p.startsWith("/")&&!p.contains(":")?p:u.toString();}finally{f.close();}}catch(Exception e){return u.toString();}
@@ -141,7 +143,7 @@ public class Main extends Activity {
   if(busy)return; busy=true; closePlayer(); Bg.text="Working..."; startService(new Intent(this,Bg.class));
   final Context app=getApplicationContext();
   new Thread(){public void run(){
-   try{j.run();}catch(Throwable e){cancellable=false;if(cancel){pics=new ArrayList<Pic>();done=false;say("Cancelled");}else{say("Failed: "+e.getMessage());toast("Failed: "+e.getMessage());}}
+   try{j.run();}catch(Throwable e){cancellable=false;if(cancel){if(jobTab==1){pics=new ArrayList<Pic>();done=false;}say("Cancelled");}else{say("Failed: "+e.getMessage());toast("Failed: "+e.getMessage());}}
    cancel=false;cancellable=false;creating=false;
    busy=false; ui.post(new Runnable(){public void run(){Bg.finish(app);final Main m=current;m.busyUi();m.refresh();m.deliver();
     m.ui.postDelayed(new Runnable(){public void run(){if(!busy&&m.playerBox.getVisibility()!=0)m.hero.setVisibility(8);}},4000);}});
@@ -172,26 +174,35 @@ public class Main extends Activity {
     pics=all;cancellable=false;say(all.size()+" photos selected");
    }});
   } else if(q==2) work(new Job(){public void run()throws Exception{
-    say("Importing...");File t=new File(lib,"import_"+System.currentTimeMillis()+".lvf");
-    try{copy(getContentResolver().openInputStream(d.getData()),new FileOutputStream(t));verify(t);toast("Imported and verified");}catch(Exception e){t.delete();throw e;}
+    cancellable(3);say("Importing...");File t=new File(lib,"import_"+System.currentTimeMillis()+".lvf.part");boolean ok=false;
+    try{OutputStream o=new FileOutputStream(t);try{copy(counted(getContentResolver().openInputStream(d.getData()),"Importing",0),o);}finally{o.close();}
+     verify(t);cancellable=false;if(!t.renameTo(new File(lib,t.getName().replace(".part",""))))throw new IOException("Import failed");ok=true;toast("Imported and verified ✅");
+    }finally{if(!ok)t.delete();}
    }});
   else if(q==4) work(new Job(){public void run()throws Exception{
-    Uri tree=d.getData(),dir=DocumentsContract.buildDocumentUriUsingTree(tree,DocumentsContract.getTreeDocumentId(tree));
-    JSONArray a=meta(outFile).getJSONArray("frames");ZipFile z=new ZipFile(outFile);
+    cancellable(2);Uri tree=d.getData(),dir=DocumentsContract.buildDocumentUriUsingTree(tree,DocumentsContract.getTreeDocumentId(tree));
+    JSONArray a=meta(outFile).getJSONArray("frames");ZipFile z=new ZipFile(outFile);List<Uri> made=new ArrayList<Uri>();boolean ok=false;
     try{for(int i=0;i<a.length();i++){JSONObject o=a.getJSONObject(i);String name=o.getString("file");
-      Uri u=DocumentsContract.createDocument(getContentResolver(),dir,"application/octet-stream",name.substring(name.lastIndexOf('/')+1));
+      say("Extracting "+(i+1)+"/"+a.length());
+      Uri u=DocumentsContract.createDocument(getContentResolver(),dir,"application/octet-stream",name.substring(name.lastIndexOf('/')+1));made.add(u);
       OutputStream out=getContentResolver().openOutputStream(u);String h;try{h=hash(z.getInputStream(z.getEntry(name)),out);}finally{out.close();}
-      if(o.has("sha256")&&!h.equals(o.getString("sha256")))throw new IOException("Damaged frame: "+name);
-      say("Extracting "+(i+1)+"/"+a.length());}
-    }finally{z.close();}
-    toast("Extracted "+a.length()+" original images");
+      if(o.has("sha256")&&!h.equals(o.getString("sha256")))throw new IOException("Damaged frame: "+name);}
+     cancellable=false;ok=true;
+    }finally{z.close();if(!ok){cancellable=false;say("Removing unfinished files...");for(Uri u:made)remove(u);}}
+    toast("Extracted "+a.length()+" original images ✅");
    }});
+  else if(q==6) toMp4(outFile,d.getData());
   else work(new Job(){public void run()throws Exception{
-    final long total=outFile.length();OutputStream o=getContentResolver().openOutputStream(d.getData(),"w");
-    String h=hash(new FilterInputStream(new FileInputStream(outFile)){long done,last;public int read(byte[] b)throws IOException{int n=super.read(b,0,b.length);if(n>0){done+=n;if(done-last>8<<20){last=done;say("Saving MB "+(done>>20)+"/"+(total>>20));}}return n;}},o);o.close();
-    say("Checking the exported file...");
-    if(!h.equals(hash(getContentResolver().openInputStream(d.getData()),null)))throw new IOException("Export does not match, try again");
-    toast("Saved and verified");}});
+    cancellable(0);boolean ok=false;try{deliverTo(outFile,d.getData());ok=true;}finally{if(!ok)remove(d.getData());}
+    cancellable=false;toast("Saved and verified ✅");}});
+ }
+ void cancellable(int where){cancel=false;jobTab=where;cancellable=true;ui.post(new Runnable(){public void run(){current.busyUi();}});}
+ void remove(Uri u){try{DocumentsContract.deleteDocument(getContentResolver(),u);}catch(Exception e){}}
+ InputStream counted(InputStream in,final String what,final long total){return new FilterInputStream(in){long done,last;public int read(byte[] b)throws IOException{int n=in.read(b,0,b.length);if(n>0){done+=n;if(done-last>4<<20){last=done;say(what+" MB "+(done>>20)+(total>0?"/"+(total>>20):""));}}return n;}};}
+ // salin ke tujuan lalu baca ulang untuk memastikan isinya sama
+ void deliverTo(File src,Uri target)throws Exception{
+  OutputStream o=getContentResolver().openOutputStream(target,"w");String h;try{h=hash(counted(new FileInputStream(src),"Saving",src.length()),o);}finally{o.close();}
+  if(!h.equals(hash(counted(getContentResolver().openInputStream(target),"Checking",src.length()),null)))throw new IOException("The saved file does not match, try again");
  }
  void toast(final String s){ui.post(new Runnable(){public void run(){Ui.banner(current,s);}});}
  static int natural(String a,String b){
@@ -208,7 +219,7 @@ public class Main extends Activity {
   final int m=sort.getSelectedItemPosition();
   if(busy)return;final List<Uri> keep=new ArrayList<Uri>();for(Pic p:pics)keep.add(p.u);
   work(new Job(){public void run()throws Exception{
-   creating=true;cancellable=true;cancel=false;percent=0;ui.post(new Runnable(){public void run(){current.busyUi();}});
+   creating=true;cancellable(1);percent=0;ui.post(new Runnable(){public void run(){current.busyUi();}});
    List<Pic> l=new ArrayList<Pic>();Set<String> keys=new HashSet<String>();int seen=0,total=pics.size();
    for(Pic p:pics){say("Checking duplicates "+(++seen)+"/"+total);
     if(p.n==null)try{Cursor k=getContentResolver().query(p.u,null,null,null,null);try{if(k.moveToFirst()){p.n=k.getString(k.getColumnIndex("_display_name"));int x=k.getColumnIndex("last_modified");if(x>=0)p.t=k.getLong(x);x=k.getColumnIndex("_size");if(x>=0)p.size=k.getLong(x);}}finally{k.close();}}catch(Exception x){}
@@ -311,14 +322,15 @@ public class Main extends Activity {
    TextView dots=label(c,"",0,GREY);dots.setTextSize(0);dots.setContentDescription("Menu");dots.setGravity(49);dots.setPadding(0,dp(13),0,0);icon(dots,"ellipsis_vertical",GREY,22);dots.setLayoutParams(new LinearLayout.LayoutParams(dp(44),dp(48)));
    dots.setOnClickListener(new View.OnClickListener(){public void onClick(View v){
     Ui.menu(Main.this,v,new String[]{"Play original","Rename","Convert to MP4","Export","Delete"},new String[]{"play","square_pen","film","upload","trash"},new Runnable[]{
-     new Runnable(){public void run(){play(f,true);}},new Runnable(){public void run(){rename(f);}},new Runnable(){public void run(){toMp4(f);}},
+     new Runnable(){public void run(){play(f,true);}},new Runnable(){public void run(){rename(f);}},new Runnable(){public void run(){if(!busy){outFile=f;startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("video/mp4").putExtra(Intent.EXTRA_TITLE,f.getName().replace(".lvf",".mp4")),6);}}},
      new Runnable(){public void run(){if(!busy)save(f,"application/octet-stream",f.getName());}},new Runnable(){public void run(){delete(f);}}});}});
   }
   if(n==0)label(card(list),"No videos yet. Tap ＋ Create.",14,GREY);
   sVid.setText(""+n);sPic.setText(""+frames);sSize.setText(String.format(Locale.US,"%.1f",size/1073741824.0));
  }
- void toMp4(final File f){
+ void toMp4(final File f,final Uri target){
   work(new Job(){public void run()throws Exception{
+   cancellable(0);boolean ok=false;try{
    JSONObject m=meta(f);JSONArray a=m.getJSONArray("frames");double rate=m.getDouble("fps");ZipFile z=new ZipFile(f);
    int[] big=largest(z,a);int sw=(Math.min(big[0],8192)+15)&~15,sh=(Math.min(big[1],8192)+15)&~15,w=0,h=0;String mime=null,codec=null;
    for(double s=1;codec==null&&s>0.1;s*=0.98){w=(int)(sw*s)&~15;h=(int)(sh*s)&~15;
@@ -339,7 +351,7 @@ public class Main extends Activity {
    ExecutorService pool=Executors.newFixedThreadPool(workers);ArrayDeque<Future<Bitmap>> jobs=new ArrayDeque<Future<Bitmap>>();
    // pengawas: kalau 30 detik tidak ada kemajuan, tampilkan di tahap mana macetnya
    final String[] stage={"starting",""};final long[] moved={SystemClock.uptimeMillis()};final boolean[] over={false};
-   Thread watch=new Thread(){public void run(){while(!over[0]){SystemClock.sleep(5000);if(!over[0]&&SystemClock.uptimeMillis()-moved[0]>30000)say("Stuck while "+stage[0]+" "+stage[1]);}}};watch.start();
+   Thread watch=new Thread(){public void run(){while(!over[0]){SystemClock.sleep(5000);if(!over[0]&&SystemClock.uptimeMillis()-moved[0]>30000)try{say("Stuck while "+stage[0]+" "+stage[1]);}catch(RuntimeException x){}}}};watch.start();
    int next=0,bad=0;
    try{
     for(int i=0;i<n;i++){
@@ -361,7 +373,8 @@ public class Main extends Activity {
    }finally{over[0]=true;pool.shutdownNow();gpu.release();c.release();surface.release();mx.release();z.close();}
    if(bad>0)toast(bad+" unreadable frames were skipped");
    say("MP4 ready "+w+"x"+h+(w!=sw||h!=sh?" (scaled down: encoder limit)":""));
-   pending=out;pendingName=f.getName().replace(".lvf",".mp4");say("MP4 ready, open StarPack to save it");
+   deliverTo(out,target);out.delete();ok=true;cancellable=false;toast("MP4 saved and verified ✅");
+   }finally{if(!ok){new File(getCacheDir(),"out.mp4").delete();remove(target);}}
   }});
  }
  static byte[] yuv(Bitmap b,int w,int h){
