@@ -21,7 +21,11 @@ class Gpu {
   GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_WRAP_S,GLES20.GL_CLAMP_TO_EDGE);GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_WRAP_T,GLES20.GL_CLAMP_TO_EDGE);
  }
  static int shader(int type,String src){int k=GLES20.glCreateShader(type);GLES20.glShaderSource(k,src);GLES20.glCompileShader(k);return k;}
- void upload(Bitmap b){iw=b.getWidth();ih=b.getHeight();GLUtils.texImage2D(GLES20.GL_TEXTURE_2D,0,b,0);}
+ void upload(Bitmap b){
+  Bitmap u=b.getConfig()==Bitmap.Config.ARGB_8888?b:b.copy(Bitmap.Config.ARGB_8888,false);if(u==null)throw new RuntimeException("Not enough memory for a frame");
+  iw=u.getWidth();ih=u.getHeight();GLUtils.texImage2D(GLES20.GL_TEXTURE_2D,0,u,0);int e=GLES20.glGetError();if(u!=b)u.recycle();
+  if(e!=0)throw new RuntimeException("GPU rejected a "+iw+"x"+ih+" photo (error "+e+")");
+ }
  void draw(){
   GLES20.glViewport(0,0,w,h);GLES20.glClearColor(0,0,0,1);GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT);
   if(iw>0){float k=Math.min(w/(float)iw,h/(float)ih);int ow=Math.round(iw*k),oh=Math.round(ih*k);GLES20.glViewport((w-ow)/2,(h-oh)/2,ow,oh);GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP,0,4);}

@@ -5,7 +5,7 @@ import java.io.*; import java.util.*; import java.util.concurrent.*; import java
 public class Main extends Activity {
  static class Pic { Uri u; String n; long t,size; String key; }
  static volatile boolean creating,cancel,cancellable;static boolean done;static volatile int percent;static List<Pic> pics=new ArrayList<Pic>();
- LinearLayout chooseBox,options;Button doneBtn,createBtn,navCreate;TextView picked;Spin spin;TextView bin;
+ LinearLayout chooseBox,options;Button doneBtn,createBtn,navCreate;TextView picked;Spin spin;EditText fileName;TextView bin;
  static volatile boolean busy,visible;static Main current;static File pending;static String pendingName;
  LinearLayout root,list; TextView status; EditText fps; Spinner sort; ImageView view;
  File lib;static File outFile;static volatile int jobTab; volatile boolean playing; Thread producer; Handler ui=new Handler(Looper.getMainLooper());
@@ -54,7 +54,7 @@ public class Main extends Activity {
   picked=label(c,"",14,GREY);picked.setGravity(17);
   btn(c,"Done selecting",new Runnable(){public void run(){if(!busy&&!pics.isEmpty()){done=true;busyUi();}}});doneBtn=(Button)c.getChildAt(c.getChildCount()-1);
   icon(doneBtn,"check",-1,20);doneBtn.setBackground(bg(16,BLUE));doneBtn.setTextColor(-1);doneBtn.getLayoutParams().height=dp(64);doneBtn.setPadding(0,dp(8),0,0);
-  options=col();c.addView(options);
+  options=col();c.addView(options);label(options,"File name (optional)",14,GREY);fileName=new EditText(this);fileName.setSingleLine();options.addView(fileName);
   label(options,"FPS",14,GREY);fps=new EditText(this);fps.setInputType(2|8192);fps.setText("30");options.addView(fps);
   label(options,"Sort by",14,GREY);sort=new Spinner(this);sort.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"Name A-Z","Name Z-A","Date: oldest first","Date: newest first"}));options.addView(sort);
   btn(options,"Create video",new Runnable(){public void run(){create();}});createBtn=(Button)options.getChildAt(options.getChildCount()-1);
@@ -226,7 +226,7 @@ public class Main extends Activity {
   if(pics.isEmpty()){say("Choose photos first");return;}
   final double f; try{f=Double.parseDouble(fps.getText().toString());}catch(Exception e){say("Invalid FPS");return;}
   if(!(f>=1&&f<=120)){say("FPS must be 1-120");return;}
-  final int m=sort.getSelectedItemPosition();
+  final int m=sort.getSelectedItemPosition();final String typed=fileName.getText().toString().trim();
   if(busy)return;final List<Uri> keep=new ArrayList<Uri>();for(Pic p:pics)keep.add(p.u);
   work(new Job(){public void run()throws Exception{
    creating=true;cancellable(1);percent=0;ui.post(new Runnable(){public void run(){current.busyUi();}});
@@ -240,7 +240,7 @@ public class Main extends Activity {
    if(m>=2){int done=0;for(Pic p:l){say("Reading dates "+(++done)+"/"+l.size());
      try{ParcelFileDescriptor pf=getContentResolver().openFileDescriptor(p.u,"r");String d=new ExifInterface("/proc/self/fd/"+pf.getFd()).getAttribute("DateTime");pf.close();if(d!=null)p.t=new java.text.SimpleDateFormat("yyyy:MM:dd HH:mm:ss",Locale.US).parse(d).getTime();}catch(Exception x){}}}
    Collections.sort(l,new Comparator<Pic>(){public int compare(Pic a,Pic b){int c=m<2?natural(a.n,b.n):Long.compare(a.t,b.t);if(c==0)c=natural(a.n,b.n);return m%2==0?c:-c;}});
-   String name="timelapse_"+new java.text.SimpleDateFormat("yyyyMMdd_HHmmss",Locale.US).format(new Date())+".lvf";
+   String name="timelapse_"+new java.text.SimpleDateFormat("yyyyMMdd_HHmmss",Locale.US).format(new Date())+".lvf";if(typed.length()>0)name=unique(lib,(typed.length()>100?typed.substring(0,100):typed)+".lvf").getName();
    File tmp=new File(lib,name+".part");Set<String> used=new HashSet<String>();JSONArray arr=new JSONArray();final int[] skipped={0};
    try{
     ZipOutputStream z=new ZipOutputStream(new BufferedOutputStream(new FileOutputStream(tmp)));z.setLevel(0);
@@ -308,7 +308,7 @@ public class Main extends Activity {
  static int folder=-1;static final String[] FOLDERS={"My LVF","My MP4","My Audios","My Projects"};
  File media(String n){File d=new File(getFilesDir(),n);d.mkdirs();return d;}
  static File unique(File dir,String name){name=name.replaceAll("[\\\\/:*?\"<>|]","_");int dot=name.lastIndexOf('.');String a=dot<0?name:name.substring(0,dot),b=dot<0?"":name.substring(dot);File f=new File(dir,name);for(int i=2;f.exists();i++)f=new File(dir,a+" ("+i+")"+b);return f;}
- List<File> files(int k){if(k==0)return videos();List<File> l=new ArrayList<File>();if(k<3)for(File f:media(k==1?"mp4":"audio").listFiles())if(!f.getName().endsWith(".part"))l.add(f);Collections.sort(l);return l;}
+ List<File> files(int k){if(k==0)return videos();List<File> l=new ArrayList<File>();for(File f:media(k==1?"mp4":k==2?"audio":"projects").listFiles())if(!f.getName().endsWith(".part"))l.add(f);Collections.sort(l);return l;}
  // pemutar sederhana untuk MP4 dan audio
  void watch(File f){
   Dialog d=new Dialog(this,android.R.style.Theme_Black_NoTitleBar_Fullscreen);FrameLayout box=new FrameLayout(this);final VideoView v=new VideoView(this);box.addView(v,new FrameLayout.LayoutParams(-1,-1,17));d.setContentView(box);
@@ -328,9 +328,8 @@ public class Main extends Activity {
     work(new Job(){public void run()throws Exception{setFps(f,n);toast("FPS updated ✅");}});
    }catch(NumberFormatException x){toast("FPS must be 1-120");}}});
  }
- void editPage(){
-  editList.removeAllViews();label(card(editList),"The timeline editor arrives in the next update.",14,GREY);
- }
+ Editor editor;
+ void editPage(){if(editor==null)editor=new Editor(this);editor.show();}
  void refresh(){
   list.removeAllViews();int n=0,frames=0;long size=0;
   for(File f:videos()){n++;size+=f.length();try{frames+=meta(f).getJSONArray("frames").length();}catch(Exception e){}}
@@ -346,18 +345,18 @@ public class Main extends Activity {
   myTitle.setText("‹ "+FOLDERS[folder]);myTitle.setOnClickListener(new View.OnClickListener(){public void onClick(View v){if(folder>=0){closePlayer();folder=-1;refresh();}}});
   for(final File f:files(folder)){
    LinearLayout c;if(folder==0)c=row(list,f);else{c=card(list);c.setOrientation(0);c.setGravity(16);LinearLayout info=col();c.addView(info,new LinearLayout.LayoutParams(0,-2,1));label(info,f.getName(),15,INK);label(info,String.format(Locale.US,"%.1f MB",f.length()/1048576.0),12,GREY);}
-   c.getChildAt(0).setOnClickListener(new View.OnClickListener(){public void onClick(View v){if(folder==0)play(f,false);else watch(f);}});
+   c.getChildAt(0).setOnClickListener(new View.OnClickListener(){public void onClick(View v){if(folder==0)play(f,false);else if(folder==3){editPage();editor.open(f);}else watch(f);}});
    TextView dots=label(c,"",0,GREY);dots.setTextSize(0);dots.setContentDescription("Menu");dots.setGravity(49);dots.setPadding(0,dp(13),0,0);icon(dots,"ellipsis_vertical",GREY,22);dots.setLayoutParams(new LinearLayout.LayoutParams(dp(44),dp(48)));
    final Runnable ren=new Runnable(){public void run(){rename(f);}},del=new Runnable(){public void run(){delete(f);}},
     exp=new Runnable(){public void run(){if(!busy)save(f,folder==1?"video/mp4":"application/octet-stream",f.getName());}};
    dots.setOnClickListener(new View.OnClickListener(){public void onClick(View v){
-    if(folder!=0){Ui.menu(Main.this,v,new String[]{"Play","Rename","Export","Delete"},new String[]{"play","square_pen","upload","trash"},new Runnable[]{new Runnable(){public void run(){watch(f);}},ren,exp,del});return;}
+    if(folder!=0){Ui.menu(Main.this,v,new String[]{folder==3?"Open":"Play","Rename","Export","Delete"},new String[]{"play","square_pen","upload","trash"},new Runnable[]{new Runnable(){public void run(){if(folder==3){editPage();editor.open(f);}else watch(f);}},ren,exp,del});return;}
     Ui.menu(Main.this,v,new String[]{"Play original","Rename","Convert to MP4","Extract original images","Edit FPS","Export","Delete"},new String[]{"play","square_pen","film","download","settings","upload","trash"},new Runnable[]{
      new Runnable(){public void run(){play(f,true);}},ren,new Runnable(){public void run(){toMp4(f);}},
      new Runnable(){public void run(){if(!busy){outFile=f;startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE),4);}}},
      new Runnable(){public void run(){if(!busy)editFps(f);}},exp,del});}});
   }
-  if(files(folder).isEmpty())label(card(list),folder==3?"Projects arrive with the editor update.":folder==0?"No videos yet. Tap ＋ Create.":"Nothing here yet. Tap the import button.",14,GREY);
+  if(files(folder).isEmpty())label(card(list),folder==3?"No projects yet. Open Edit video to create one.":folder==0?"No videos yet. Tap ＋ Create.":"Nothing here yet. Tap the import button.",14,GREY);
  }
  void toMp4(final File f){
   work(new Job(){public void run()throws Exception{
@@ -366,7 +365,7 @@ public class Main extends Activity {
    int[] big=largest(z,a);int sw=(Math.min(big[0],8192)+15)&~15,sh=(Math.min(big[1],8192)+15)&~15,w=0,h=0;String mime=null,codec=null;
    for(double s=1;codec==null&&s>0.1;s*=0.98){w=(int)(sw*s)&~15;h=(int)(sh*s)&~15;
     for(String t:new String[]{"video/hevc","video/avc"})for(MediaCodecInfo i:new MediaCodecList(MediaCodecList.REGULAR_CODECS).getCodecInfos()){
-     if(codec!=null||!i.isEncoder())continue;
+     if(codec!=null||!i.isEncoder()||(s>0.35&&!playable(t,w,h,rate)))continue;
      try{if(i.getCapabilitiesForType(t).getVideoCapabilities().isSizeSupported(w,h)){codec=i.getName();mime=t;}}catch(IllegalArgumentException e){}}}
    if(codec==null)throw new IOException("No suitable encoder");
    MediaFormat fm=MediaFormat.createVideoFormat(mime,w,h);
@@ -447,6 +446,10 @@ public class Main extends Activity {
    else if(o>=0){if(info.size>0&&(info.flags&MediaCodec.BUFFER_FLAG_CODEC_CONFIG)==0)mx.writeSampleData(track[0],c.getOutputBuffer(o),info);
     c.releaseOutputBuffer(o,false);if((info.flags&MediaCodec.BUFFER_FLAG_END_OF_STREAM)!=0)return true;}
   }
+ }
+ static boolean playable(String type,int w,int h,double rate){
+  for(MediaCodecInfo i:new MediaCodecList(MediaCodecList.REGULAR_CODECS).getCodecInfos())if(!i.isEncoder())try{if(i.getCapabilitiesForType(type).getVideoCapabilities().areSizeAndRateSupported(w,h,rate))return true;}catch(IllegalArgumentException e){}
+  return false;
  }
  static void fill(Image im,byte[] d,int w,int h){
   Image.Plane[] p=im.getPlanes();int at=0;
